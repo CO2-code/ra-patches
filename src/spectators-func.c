@@ -5,114 +5,164 @@
 // Spectator / replay live stats, drawn inside SidebarClass::Draw_It (hook in
 // src/spectator.asm). Called with all registers saved, once per sidebar redraw.
 //
-// One card per player, text in the player's own colour:
+// One RA2-style card per player: a box with a border and text in the player's own
+// colour. Defeated players are drawn in grey.
 //
-//                         14 alive
-//   SoulTaker          4120 $
-//                          3 killed
+//   +--------------------------------+
+//   | SoulTaker              8717 $  |
+//   | 0 Enemies Killed               |
+//   | 5 Units Alive                  |
+//   | 3 Buildings                    |
+//   +--------------------------------+
 //
-// alive  = units currently on the map (vehicles + infantry + vessels + aircraft;
-//          buildings are not counted)
-// killed = enemy units destroyed so far (same four categories)
-// money  = Credits + Tiberium, the sum the engine uses in
-//          HouseClass::Available_Money (EA source: HOUSE.CPP)
+// Units Alive    = vehicles + infantry + vessels + aircraft currently on the map
+// Buildings      = structures currently standing
+// Enemies Killed = units destroyed so far (same four unit types)
+// Money          = Credits + Tiberium, the sum the engine uses in
+//                  HouseClass::Available_Money (EA source: HOUSE.CPP)
 //
-// Defeated players are drawn in grey. With more than 4 players the 3-row cards
-// no longer fit above the sidebar strips, so each card becomes 2 rows (name and
-// money, then alive and killed side by side) and the row pitch shrinks to fit.
-
+// With more than 4 players the 4-row cards no longer fit between the radar buttons
+// and the strip arrows, so each card becomes 2 rows: name + money, then
+// "killed / units / buildings" on one line.
+//
 // This file only touches fixed retail RA95 addresses (house table, sidebar strip
-// position, Fancy_Text_Print) and no patch-defined variables such as HumanPlayers or
-// SideBarPanelLeftPosX. That lets the very same code link into the full Makefile
-// build AND into the additive replay build (tools/replay/build_test_binary.py),
-// which patches the shipped package exe whose own DrawLiveStats is the old panel.
+// position, Fancy_Text_Print, HidPage) and no patch-defined variables such as
+// HumanPlayers or SideBarPanelLeftPosX. That lets the very same code link into the
+// full Makefile build AND into the additive replay build
+// (tools/replay/build_test_binary.py), which patches the shipped package exe whose
+// own DrawLiveStats is the old panel.
 
 #define STATS_ADDR_HOUSE_COUNT  0x0065D9A0u // number of entries in the house table
 #define STATS_ADDR_HOUSE_PTRS   0x0065D9C8u // pointer to the table of HouseClass pointers
 #define STATS_ADDR_SIDEBAR_X    0x0066929Fu // Map + 0x104F: left sidebar strip X (== SideBarPanelLeftPosX)
 #define STATS_ADDR_FANCY_PRINT  0x004AE8C0u // Fancy_Text_Print (cdecl)
+#define STATS_ADDR_LOGICPAGE    0x006AC274u // GraphicViewPortClass *LogicPage
+#define STATS_ADDR_HIDPAGE      0x006807CCu // GraphicViewPortClass HidPage
 #define STATS_FIRST_MULTI_HOUSE 12          // Multi1, the first multiplayer house
+#define STATS_MAX_CARDS         8
 
 typedef void (*FancyTextPrintFn)(const char *format, unsigned x, unsigned y, int *remap,
                                  unsigned backColor, int printType, ...);
 #define Fancy_Text_Print ((FancyTextPrintFn)STATS_ADDR_FANCY_PRINT)
 
-#define STATS_TOP_Y         177     // first row, just below the radar/buttons
-#define STATS_MAX_HEIGHT    120     // up to where the sidebar strips start
+// Provided by src/replay-controls-hooks.asm (present in both builds).
+int pb_watcom_hidpage_lock(void);
+void pb_watcom_hidpage_unlock(void);
+
+typedef struct
+{
+    uint8_t *offset;
+    int width;
+    int height;
+    int x_add;
+    int y_add;
+    int unk14;
+    int pitch;
+} StatsViewPort;
+
+// Layout, all in screen pixels. The card area is the empty sidebar strip region:
+// below the radar button row and above the strip scroll arrows.
+#define CARD_TOP_Y          180
+#define CARD_BOTTOM_MARGIN  32      // keep clear of the scroll arrows at the bottom
+#define CARD_LEFT_INSET     14      // card left edge  = sidebarX - 14
+#define CARD_RIGHT_INSET    139     // card right edge = sidebarX + 139
+#define CARD_TEXT_PAD       4       // text inset inside the border
 
 #define PRINT_LEFT          0x4046  // TPF_USE_GRAD_PAL | TPF_FULLSHADOW | TPF_6PT_GRAD
 #define PRINT_RIGHT         0x4216  // TPF_USE_GRAD_PAL | TPF_RIGHT | TPF_NOSHADOW | TPF_6PT_GRAD
 
-#define BACK_COLOR          0x0C    // black
-
+#define BACK_COLOR          0x0C    // the "black" the original panel and sidebar use
 #define DEAD_FLAG           0x01    // HC_FLAGS2 bit 0 (HC_Defeated)
 
-static int GetTotals(int *typePointer);
-static int *GetPlayerRemapControlType(int *housePointer);
 static int *GetStatsHouse(int slot);
-static int CountActivePlayers(void);
+static int *GetPlayerRemap(int *house);
+static int GetTotals(int *typePointer);
 static int UnitsAlive(int *house);
 static int UnitsKilled(int *house);
+static void FillRect(StatsViewPort *vp, int x, int y, int w, int h, uint8_t color);
+static void DrawCardBox(StatsViewPort *vp, int x, int y, int w, int h, uint8_t border);
 
 void DrawLiveStats()
 {
     int *greyRemap = (void *)0x00666E8A; // the grey colour scheme (ColorRemaps[5])
     int sidebarX = *(volatile int *)STATS_ADDR_SIDEBAR_X;
-    int xLeft = sidebarX - 16;
-    int xRight = sidebarX + 143;
+    int cardX = sidebarX - CARD_LEFT_INSET;
+    int cardW = (sidebarX + CARD_RIGHT_INSET) - cardX + 1;
+    int textLeft = cardX + CARD_TEXT_PAD;
+    int textRight = cardX + cardW - CARD_TEXT_PAD;
 
-    int players = CountActivePlayers();
-    if (players == 0) return;
-
-    int compact = players > 4;
-    int rowsPerCard = compact ? 2 : 3;
-    int cardGap = compact ? 0 : 3;
-    int rowHeight = 8;
-
-    // Shrink the row pitch if the cards would run into the strips.
-    while (rowHeight > 6 && players * (rowsPerCard * rowHeight + cardGap) > STATS_MAX_HEIGHT)
-        rowHeight--;
-
-    int y = STATS_TOP_Y;
-
-    for (int slot = 0; slot < 8; slot++)
+    // Gather the players that get a card.
+    int *houses[STATS_MAX_CARDS];
+    int players = 0;
+    for (int slot = 0; slot < STATS_MAX_CARDS; slot++)
     {
         int *house = GetStatsHouse(slot);
-        if (!house) continue;
+        if (house) houses[players++] = house;
+    }
+    if (players == 0) return;
 
-        // Defeated players keep their card but lose their colour.
+    StatsViewPort *vp = (StatsViewPort *)STATS_ADDR_HIDPAGE;
+    int screenHeight = vp->height > 0 ? vp->height : 400;
+    int availableHeight = screenHeight - CARD_BOTTOM_MARGIN - CARD_TOP_Y;
+
+    int compact = players > 4;
+    int rowsPerCard = compact ? 2 : 4;
+    int cardGap = compact ? 2 : 3;
+    int pad = compact ? 2 : 3;
+    int rowHeight = compact ? 8 : 9;
+
+    // Shrink the row pitch if the cards still would not fit (small screens / 8 players).
+    while (rowHeight > 6 && players * (rowsPerCard * rowHeight + 2 * pad) + (players - 1) * cardGap > availableHeight)
+        rowHeight--;
+    int cardH = rowsPerCard * rowHeight + 2 * pad;
+
+    // Pass 1: card backgrounds and borders. Redrawing the whole card every time also
+    // clears the previous numbers, so shorter text never leaves remnants behind.
+    // Only possible while the game renders to HidPage (it does inside Draw_It).
+    if (*(volatile uint32_t *)STATS_ADDR_LOGICPAGE == STATS_ADDR_HIDPAGE && pb_watcom_hidpage_lock())
+    {
+        int y = CARD_TOP_Y;
+        for (int i = 0; i < players; i++)
+        {
+            uint8_t flags = *((uint8_t *)houses[i] + HC_FLAGS2);
+            int *remap = (flags & DEAD_FLAG) ? greyRemap : GetPlayerRemap(houses[i]);
+            FillRect(vp, cardX, y, cardW, cardH, BACK_COLOR);
+            DrawCardBox(vp, cardX, y, cardW, cardH, *(uint8_t *)remap /* BrightColor */);
+            y += cardH + cardGap;
+        }
+        pb_watcom_hidpage_unlock();
+    }
+
+    // Pass 2: text.
+    int y = CARD_TOP_Y + pad;
+    for (int i = 0; i < players; i++)
+    {
+        int *house = houses[i];
         uint8_t flags = *((uint8_t *)house + HC_FLAGS2);
-        int *remap = (flags & DEAD_FLAG) ? greyRemap : GetPlayerRemapControlType(house);
+        int *remap = (flags & DEAD_FLAG) ? greyRemap : GetPlayerRemap(house);
 
         char *playerName = (void *)house + HC_PLAYER_NAME;
         int money = *(int *)((void *)house + HC_Credits) + *(int *)((void *)house + HC_Tiberium);
         int alive = UnitsAlive(house);
         int killed = UnitsKilled(house);
+        int buildings = *(int *)((void *)house + HC_CurrentBuildingCount);
+
+        Fancy_Text_Print(playerName, textLeft, y, remap, BACK_COLOR, PRINT_LEFT);
+        Fancy_Text_Print("%d $", textRight, y, remap, BACK_COLOR, PRINT_RIGHT, money);
 
         if (compact)
         {
-            Fancy_Text_Print(playerName, xLeft, y, remap, BACK_COLOR, PRINT_LEFT);
-            Fancy_Text_Print("%d $", xRight, y, remap, BACK_COLOR, PRINT_RIGHT, money);
-            y += rowHeight;
-
-            Fancy_Text_Print("%d alive", xLeft, y, remap, BACK_COLOR, PRINT_LEFT, alive);
-            Fancy_Text_Print("%d killed", xRight, y, remap, BACK_COLOR, PRINT_RIGHT, killed);
-            y += rowHeight;
+            Fancy_Text_Print("%d killed  %d units  %d bldg", textLeft, y + rowHeight, remap, BACK_COLOR,
+                             PRINT_LEFT, killed, alive, buildings);
         }
         else
         {
-            Fancy_Text_Print("%d alive", xRight, y, remap, BACK_COLOR, PRINT_RIGHT, alive);
-            y += rowHeight;
-
-            Fancy_Text_Print(playerName, xLeft, y, remap, BACK_COLOR, PRINT_LEFT);
-            Fancy_Text_Print("%d $", xRight, y, remap, BACK_COLOR, PRINT_RIGHT, money);
-            y += rowHeight;
-
-            Fancy_Text_Print("%d killed", xRight, y, remap, BACK_COLOR, PRINT_RIGHT, killed);
-            y += rowHeight;
+            Fancy_Text_Print("%d Enemies Killed", textLeft, y + rowHeight, remap, BACK_COLOR, PRINT_LEFT, killed);
+            Fancy_Text_Print("%d Units Alive", textLeft, y + rowHeight * 2, remap, BACK_COLOR, PRINT_LEFT, alive);
+            Fancy_Text_Print("%d Buildings", textLeft, y + rowHeight * 3, remap, BACK_COLOR, PRINT_LEFT, buildings);
         }
 
-        y += cardGap;
+        y += cardH + cardGap;
     }
 }
 
@@ -132,14 +182,6 @@ static int *GetStatsHouse(int slot)
     if ((flags & (HC_IsActive | HC_IsHuman)) != (HC_IsActive | HC_IsHuman)) return 0;
     if (*(int *)((uint8_t *)house + HC_IS_SPECTATOR)) return 0;
     return house;
-}
-
-static int CountActivePlayers(void)
-{
-    int count = 0;
-    for (int slot = 0; slot < 8; slot++)
-        if (GetStatsHouse(slot)) count++;
-    return count;
 }
 
 // Units currently alive on the map: vehicles + infantry + vessels + aircraft.
@@ -174,9 +216,32 @@ static int GetTotals(int *typePointer)
     return result;
 }
 
-static int *GetPlayerRemapControlType(int *housePointer)
+static int *GetPlayerRemap(int *house)
 {
-    uint8_t *color = (void *)housePointer + HC_PLAYER_COLOR;
-    int *result = (void *)0x00666908 + (*color * 282);
-    return result;
+    uint8_t color = *((uint8_t *)house + HC_PLAYER_COLOR);
+    return (int *)(0x00666908 + color * 282);
+}
+
+static void FillRect(StatsViewPort *vp, int x, int y, int w, int h, uint8_t color)
+{
+    int stride = vp->width + vp->x_add + vp->pitch;
+    int x0 = x < 0 ? 0 : x;
+    int y0 = y < 0 ? 0 : y;
+    int x1 = (x + w) > vp->width ? vp->width : (x + w);
+    int y1 = (y + h) > vp->height ? vp->height : (y + h);
+    if (!vp->offset || x0 >= x1 || y0 >= y1) return;
+
+    for (int yy = y0; yy < y1; yy++)
+    {
+        uint8_t *row = vp->offset + yy * stride;
+        for (int xx = x0; xx < x1; xx++) row[xx] = color;
+    }
+}
+
+static void DrawCardBox(StatsViewPort *vp, int x, int y, int w, int h, uint8_t border)
+{
+    FillRect(vp, x, y, w, 1, border);
+    FillRect(vp, x, y + h - 1, w, 1, border);
+    FillRect(vp, x, y, 1, h, border);
+    FillRect(vp, x + w - 1, y, 1, h, border);
 }
