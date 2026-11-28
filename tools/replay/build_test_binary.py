@@ -119,7 +119,9 @@ def build(source, output, trace=False, native=True):
             for name, c in [("native", ROOT / "src/replay-native.c"),
                             ("miniz", ROOT / "src/vendor/miniz/miniz.c"),
                             ("worldstate-export", ROOT / "src/worldstate-export.c"),
-                            ("controls", ROOT / "src/replay-controls.c")]:
+                            ("controls", ROOT / "src/replay-controls.c"),
+                            # Replaces the shipped exe's old spectator stats panel (see replay-spectator.asm)
+                            ("spectators", ROOT / "src/spectators-func.c")]:
                 obj = work / f"{name}.o"
                 subprocess.run(["gcc", "-m32", "-Os", "-std=gnu99", "-ffreestanding", "-fno-builtin", "-fno-strict-aliasing",
                                 "-fno-stack-protector", "-fno-asynchronous-unwind-tables",

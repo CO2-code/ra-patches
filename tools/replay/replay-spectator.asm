@@ -4,6 +4,9 @@
 %include "macros/datatypes.inc"
 
 cextern recording_mode
+%ifdef REPLAY_NATIVE
+cextern DrawLiveStats ; src/spectators-func.c, compiled into the additive build
+%endif
 
 hack 0x00568F2E, 0x00568F38
     mov edx, dword [0x00669958]
@@ -49,7 +52,11 @@ hack 0x0054D8A5, 0x0054D8B0
     test byte [recording_mode], 2
     jz .out
 .Draw_Stats:
-    call 0x006F1390
+%ifdef REPLAY_NATIVE
+    call DrawLiveStats ; new per-player cards
+%else
+    call 0x006F1390 ; shipped exe's original DrawLiveStats (legacy-raw build only)
+%endif
 .out:
     popad
     test ebx, ebx

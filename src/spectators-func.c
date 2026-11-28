@@ -1,8 +1,5 @@
 #include <windows.h>
-#include <stdio.h>
-#include "macros/patch.h"
-#include "ra95.h"
-#include "patch.h"
+#include <stdint.h>
 #include "houseclass.h"
 
 // Spectator / replay live stats, drawn inside SidebarClass::Draw_It (hook in
@@ -24,6 +21,22 @@
 // no longer fit above the sidebar strips, so each card becomes 2 rows (name and
 // money, then alive and killed side by side) and the row pitch shrinks to fit.
 
+// This file only touches fixed retail RA95 addresses (house table, sidebar strip
+// position, Fancy_Text_Print) and no patch-defined variables such as HumanPlayers or
+// SideBarPanelLeftPosX. That lets the very same code link into the full Makefile
+// build AND into the additive replay build (tools/replay/build_test_binary.py),
+// which patches the shipped package exe whose own DrawLiveStats is the old panel.
+
+#define STATS_ADDR_HOUSE_COUNT  0x0065D9A0u // number of entries in the house table
+#define STATS_ADDR_HOUSE_PTRS   0x0065D9C8u // pointer to the table of HouseClass pointers
+#define STATS_ADDR_SIDEBAR_X    0x0066929Fu // Map + 0x104F: left sidebar strip X (== SideBarPanelLeftPosX)
+#define STATS_ADDR_FANCY_PRINT  0x004AE8C0u // Fancy_Text_Print (cdecl)
+#define STATS_FIRST_MULTI_HOUSE 12          // Multi1, the first multiplayer house
+
+typedef void (*FancyTextPrintFn)(const char *format, unsigned x, unsigned y, int *remap,
+                                 unsigned backColor, int printType, ...);
+#define Fancy_Text_Print ((FancyTextPrintFn)STATS_ADDR_FANCY_PRINT)
+
 #define STATS_TOP_Y         177     // first row, just below the radar/buttons
 #define STATS_MAX_HEIGHT    120     // up to where the sidebar strips start
 
@@ -36,6 +49,7 @@
 
 static int GetTotals(int *typePointer);
 static int *GetPlayerRemapControlType(int *housePointer);
+static int *GetStatsHouse(int slot);
 static int CountActivePlayers(void);
 static int UnitsAlive(int *house);
 static int UnitsKilled(int *house);
@@ -43,8 +57,9 @@ static int UnitsKilled(int *house);
 void DrawLiveStats()
 {
     int *greyRemap = (void *)0x00666E8A; // the grey colour scheme (ColorRemaps[5])
-    int xLeft = SideBarPanelLeftPosX - 16;
-    int xRight = SideBarPanelLeftPosX + 143;
+    int sidebarX = *(volatile int *)STATS_ADDR_SIDEBAR_X;
+    int xLeft = sidebarX - 16;
+    int xRight = sidebarX + 143;
 
     int players = CountActivePlayers();
     if (players == 0) return;
@@ -60,11 +75,10 @@ void DrawLiveStats()
 
     int y = STATS_TOP_Y;
 
-    for (int i = 0; i < HumanPlayers; i++)
+    for (int slot = 0; slot < 8; slot++)
     {
-        int *house = HouseClass__As_Pointer(12 + i); // 12 = Multi1 aka the first multiplayer house
-        int *isSpectator = (void *)house + HC_IS_SPECTATOR;
-        if (*isSpectator) continue;
+        int *house = GetStatsHouse(slot);
+        if (!house) continue;
 
         // Defeated players keep their card but lose their colour.
         uint8_t flags = *((uint8_t *)house + HC_FLAGS2);
@@ -102,15 +116,29 @@ void DrawLiveStats()
     }
 }
 
+// The house shown on card slot 0..7 (Multi1..Multi8), or NULL if that slot has no
+// real player: not in the table, not active, not human, or a spectator.
+static int *GetStatsHouse(int slot)
+{
+    unsigned count = *(volatile unsigned *)STATS_ADDR_HOUSE_COUNT;
+    int **houses = *(int ***)STATS_ADDR_HOUSE_PTRS;
+    unsigned index = STATS_FIRST_MULTI_HOUSE + slot;
+    if (!houses || index >= count) return 0;
+
+    int *house = houses[index];
+    if (!house) return 0;
+
+    uint8_t flags = *((uint8_t *)house + HC_FLAGS1);
+    if ((flags & (HC_IsActive | HC_IsHuman)) != (HC_IsActive | HC_IsHuman)) return 0;
+    if (*(int *)((uint8_t *)house + HC_IS_SPECTATOR)) return 0;
+    return house;
+}
+
 static int CountActivePlayers(void)
 {
     int count = 0;
-    for (int i = 0; i < HumanPlayers; i++)
-    {
-        int *house = HouseClass__As_Pointer(12 + i);
-        int *isSpectator = (void *)house + HC_IS_SPECTATOR;
-        if (!*isSpectator) count++;
-    }
+    for (int slot = 0; slot < 8; slot++)
+        if (GetStatsHouse(slot)) count++;
     return count;
 }
 
@@ -134,11 +162,15 @@ static int UnitsKilled(int *house)
 
 static int GetTotals(int *typePointer)
 {
-    if (!*typePointer) return 0; // tracker not allocated (e.g. no vessel tracker)
-    int *arrayLength = (void *)*typePointer + 4;
-    int *typeArray = UnitTrackerClass__Get_All_Totals((void *)*typePointer);
+    // UnitTrackerClass layout (EA UTRACKER.H): +0 totals array pointer, +4 entry count.
+    // Read directly instead of calling the Watcom-convention Get_All_Totals.
+    int *tracker = (int *)*typePointer;
+    if (!tracker) return 0; // tracker not allocated (e.g. no vessel tracker)
+    int *typeArray = (int *)tracker[0];
+    int length = tracker[1];
+    if (!typeArray || length < 0 || length > 256) return 0;
     int result = 0;
-    for (int i = 0; i < *arrayLength; i++) result += typeArray[i];
+    for (int i = 0; i < length; i++) result += typeArray[i];
     return result;
 }
 
