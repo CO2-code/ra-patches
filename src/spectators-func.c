@@ -74,13 +74,13 @@ typedef struct
 #define BACK_COLOR          0x0C    // the "black" the original panel and sidebar use
 #define DEAD_FLAG           0x01    // HC_FLAGS2 bit 0 (HC_Defeated)
 
-static int *GetStatsHouse(int slot);
-static int *GetPlayerRemap(int *house);
-static int GetTotals(int *typePointer);
-static int UnitsAlive(int *house);
-static int UnitsKilled(int *house);
-static void FillRect(StatsViewPort *vp, int x, int y, int w, int h, uint8_t color);
-static void DrawCardBox(StatsViewPort *vp, int x, int y, int w, int h, uint8_t border);
+static int *Stats_GetHouse(int slot);
+static int *Stats_GetPlayerRemap(int *house);
+static int Stats_GetTotals(int *typePointer);
+static int Stats_UnitsAlive(int *house);
+static int Stats_UnitsKilled(int *house);
+static void Stats_FillRect(StatsViewPort *vp, int x, int y, int w, int h, uint8_t color);
+static void Stats_DrawCardBox(StatsViewPort *vp, int x, int y, int w, int h, uint8_t border);
 
 void DrawLiveStats()
 {
@@ -96,7 +96,7 @@ void DrawLiveStats()
     int players = 0;
     for (int slot = 0; slot < STATS_MAX_CARDS; slot++)
     {
-        int *house = GetStatsHouse(slot);
+        int *house = Stats_GetHouse(slot);
         if (house) houses[players++] = house;
     }
     if (players == 0) return;
@@ -125,9 +125,9 @@ void DrawLiveStats()
         for (int i = 0; i < players; i++)
         {
             uint8_t flags = *((uint8_t *)houses[i] + HC_FLAGS2);
-            int *remap = (flags & DEAD_FLAG) ? greyRemap : GetPlayerRemap(houses[i]);
-            FillRect(vp, cardX, y, cardW, cardH, BACK_COLOR);
-            DrawCardBox(vp, cardX, y, cardW, cardH, *(uint8_t *)remap /* BrightColor */);
+            int *remap = (flags & DEAD_FLAG) ? greyRemap : Stats_GetPlayerRemap(houses[i]);
+            Stats_FillRect(vp, cardX, y, cardW, cardH, BACK_COLOR);
+            Stats_DrawCardBox(vp, cardX, y, cardW, cardH, *(uint8_t *)remap /* BrightColor */);
             y += cardH + cardGap;
         }
         pb_watcom_hidpage_unlock();
@@ -139,12 +139,12 @@ void DrawLiveStats()
     {
         int *house = houses[i];
         uint8_t flags = *((uint8_t *)house + HC_FLAGS2);
-        int *remap = (flags & DEAD_FLAG) ? greyRemap : GetPlayerRemap(house);
+        int *remap = (flags & DEAD_FLAG) ? greyRemap : Stats_GetPlayerRemap(house);
 
         char *playerName = (void *)house + HC_PLAYER_NAME;
         int money = *(int *)((void *)house + HC_Credits) + *(int *)((void *)house + HC_Tiberium);
-        int alive = UnitsAlive(house);
-        int killed = UnitsKilled(house);
+        int alive = Stats_UnitsAlive(house);
+        int killed = Stats_UnitsKilled(house);
         int buildings = *(int *)((void *)house + HC_CurrentBuildingCount);
 
         Fancy_Text_Print(playerName, textLeft, y, remap, BACK_COLOR, PRINT_LEFT);
@@ -168,7 +168,7 @@ void DrawLiveStats()
 
 // The house shown on card slot 0..7 (Multi1..Multi8), or NULL if that slot has no
 // real player: not in the table, not active, not human, or a spectator.
-static int *GetStatsHouse(int slot)
+static int *Stats_GetHouse(int slot)
 {
     unsigned count = *(volatile unsigned *)STATS_ADDR_HOUSE_COUNT;
     int **houses = *(int ***)STATS_ADDR_HOUSE_PTRS;
@@ -185,7 +185,7 @@ static int *GetStatsHouse(int slot)
 }
 
 // Units currently alive on the map: vehicles + infantry + vessels + aircraft.
-static int UnitsAlive(int *house)
+static int Stats_UnitsAlive(int *house)
 {
     return *(int *)((void *)house + HC_CurrentUnitCount)
          + *(int *)((void *)house + HC_CurrentInfantryCount)
@@ -194,15 +194,15 @@ static int UnitsAlive(int *house)
 }
 
 // Units this house has destroyed: vehicles + infantry + vessels + aircraft.
-static int UnitsKilled(int *house)
+static int Stats_UnitsKilled(int *house)
 {
-    return GetTotals((void *)house + HC_UNITS_KILLED)
-         + GetTotals((void *)house + HC_INFANTRY_KILLED)
-         + GetTotals((void *)house + HC_VESSELS_KILLED)
-         + GetTotals((void *)house + HC_PLANES_KILLED);
+    return Stats_GetTotals((void *)house + HC_UNITS_KILLED)
+         + Stats_GetTotals((void *)house + HC_INFANTRY_KILLED)
+         + Stats_GetTotals((void *)house + HC_VESSELS_KILLED)
+         + Stats_GetTotals((void *)house + HC_PLANES_KILLED);
 }
 
-static int GetTotals(int *typePointer)
+static int Stats_GetTotals(int *typePointer)
 {
     // UnitTrackerClass layout (EA UTRACKER.H): +0 totals array pointer, +4 entry count.
     // Read directly instead of calling the Watcom-convention Get_All_Totals.
@@ -216,13 +216,13 @@ static int GetTotals(int *typePointer)
     return result;
 }
 
-static int *GetPlayerRemap(int *house)
+static int *Stats_GetPlayerRemap(int *house)
 {
     uint8_t color = *((uint8_t *)house + HC_PLAYER_COLOR);
     return (int *)(0x00666908 + color * 282);
 }
 
-static void FillRect(StatsViewPort *vp, int x, int y, int w, int h, uint8_t color)
+static void Stats_FillRect(StatsViewPort *vp, int x, int y, int w, int h, uint8_t color)
 {
     int stride = vp->width + vp->x_add + vp->pitch;
     int x0 = x < 0 ? 0 : x;
@@ -238,10 +238,10 @@ static void FillRect(StatsViewPort *vp, int x, int y, int w, int h, uint8_t colo
     }
 }
 
-static void DrawCardBox(StatsViewPort *vp, int x, int y, int w, int h, uint8_t border)
+static void Stats_DrawCardBox(StatsViewPort *vp, int x, int y, int w, int h, uint8_t border)
 {
-    FillRect(vp, x, y, w, 1, border);
-    FillRect(vp, x, y + h - 1, w, 1, border);
-    FillRect(vp, x, y, 1, h, border);
-    FillRect(vp, x + w - 1, y, 1, h, border);
+    Stats_FillRect(vp, x, y, w, 1, border);
+    Stats_FillRect(vp, x, y + h - 1, w, 1, border);
+    Stats_FillRect(vp, x, y, 1, h, border);
+    Stats_FillRect(vp, x + w - 1, y, 1, h, border);
 }
