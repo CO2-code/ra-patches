@@ -54,7 +54,8 @@ void OilPump_Pay(unsigned char *house)
     uint32_t frame = *(const volatile uint32_t *)OIL_ADDR_FRAME;
     if (frame == 0 || (frame % OIL_PUMP_INTERVAL_FRAMES) != 0) return;
     if (!house) return;
-    if (house[HC_FLAGS2] & 0x01) return; // defeated houses earn nothing
+    if (house[HC_HousesType] == 10) return; // HOUSE_NEUTRAL
+    if (house[HC_FLAGS2] & HC_Defeated) return;
 
     uint32_t count = *(const volatile uint32_t *)OIL_ADDR_BUILDING_COUNT;
     const unsigned char * const *buildings = *(const unsigned char * const * const *)OIL_ADDR_BUILDING_PTRS;
