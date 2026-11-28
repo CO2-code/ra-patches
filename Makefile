@@ -79,6 +79,8 @@ OBJS            ?= \
 	src/localise_draw_strings.o \
 	src/movie_loading.o \
 	src/auto-resign.o \
+	src/oil_pump.o \
+	src/oil_pump-func.o \
 	src/short_game.o \
 	src/engi_q_freeze_fix.o \
 	src/extra_theaters.o \
