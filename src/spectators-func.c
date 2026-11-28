@@ -21,9 +21,9 @@
 // Money          = Credits + Tiberium, the sum the engine uses in
 //                  HouseClass::Available_Money (EA source: HOUSE.CPP)
 //
-// With more than 4 players the 4-row cards no longer fit between the radar buttons
-// and the strip arrows, so each card becomes 2 rows: name + money, then
-// "killed / units / buildings" on one line.
+// When the 4-row cards no longer fit between the radar buttons and the strip arrows
+// (more than 4 players at 640x400; the check uses the real screen height), each card
+// becomes 2 rows: name + money, then "K <killed>  U <units>  B <buildings>".
 //
 // This file only touches fixed retail RA95 addresses (house table, sidebar strip
 // position, Fancy_Text_Print, HidPage) and no patch-defined variables such as
@@ -66,12 +66,18 @@ typedef struct
 #define CARD_BOTTOM_MARGIN  32      // keep clear of the scroll arrows at the bottom
 #define CARD_LEFT_INSET     14      // card left edge  = sidebarX - 14
 #define CARD_RIGHT_INSET    139     // card right edge = sidebarX + 139
-#define CARD_TEXT_PAD       4       // text inset inside the border
+#define CARD_TEXT_PAD       5       // text inset inside the left/right border
+#define CARD_TEXT_TOP       1       // card top -> origin of the first text row (glyphs start ~3px lower)
+#define CARD_EXTRA_HEIGHT   5       // card height = rows * pitch + this
+#define CARD_GAP            2       // space between cards
+#define ROW_PITCH           10      // distance between text rows
+#define ROW_PITCH_MIN       8
 
 #define PRINT_LEFT          0x4046  // TPF_USE_GRAD_PAL | TPF_FULLSHADOW | TPF_6PT_GRAD
 #define PRINT_RIGHT         0x4216  // TPF_USE_GRAD_PAL | TPF_RIGHT | TPF_NOSHADOW | TPF_6PT_GRAD
 
-#define BACK_COLOR          0x0C    // the "black" the original panel and sidebar use
+#define BACK_COLOR          0x0C    // card fill: the "black" the original panel and sidebar use
+#define TEXT_BACK           0       // text background: transparent, so a row never erases the one above
 #define DEAD_FLAG           0x01    // HC_FLAGS2 bit 0 (HC_Defeated)
 
 static int *Stats_GetHouse(int slot);
@@ -79,6 +85,7 @@ static int *Stats_GetPlayerRemap(int *house);
 static int Stats_GetTotals(int *typePointer);
 static int Stats_UnitsAlive(int *house);
 static int Stats_UnitsKilled(int *house);
+static int Stats_Fits(int players, int rows, int pitch, int available);
 static void Stats_FillRect(StatsViewPort *vp, int x, int y, int w, int h, uint8_t color);
 static void Stats_DrawCardBox(StatsViewPort *vp, int x, int y, int w, int h, uint8_t border);
 
@@ -103,18 +110,21 @@ void DrawLiveStats()
 
     StatsViewPort *vp = (StatsViewPort *)STATS_ADDR_HIDPAGE;
     int screenHeight = vp->height > 0 ? vp->height : 400;
-    int availableHeight = screenHeight - CARD_BOTTOM_MARGIN - CARD_TOP_Y;
+    int available = screenHeight - CARD_BOTTOM_MARGIN - CARD_TOP_Y;
 
-    int compact = players > 4;
-    int rowsPerCard = compact ? 2 : 4;
-    int cardGap = compact ? 2 : 3;
-    int pad = compact ? 2 : 3;
-    int rowHeight = compact ? 8 : 9;
-
-    // Shrink the row pitch if the cards still would not fit (small screens / 8 players).
-    while (rowHeight > 6 && players * (rowsPerCard * rowHeight + 2 * pad) + (players - 1) * cardGap > availableHeight)
-        rowHeight--;
-    int cardH = rowsPerCard * rowHeight + 2 * pad;
+    // Full cards (4 rows) whenever they fit; this depends on the screen height, so a
+    // 640x400 game switches to 2-row cards at 5 players while 1920x1080 never has to.
+    int compact = 0;
+    int rows = 4;
+    int pitch = ROW_PITCH;
+    if (!Stats_Fits(players, rows, pitch, available))
+    {
+        compact = 1;
+        rows = 2;
+        while (pitch > ROW_PITCH_MIN && !Stats_Fits(players, rows, pitch, available))
+            pitch--;
+    }
+    int cardH = rows * pitch + CARD_EXTRA_HEIGHT;
 
     // Pass 1: card backgrounds and borders. Redrawing the whole card every time also
     // clears the previous numbers, so shorter text never leaves remnants behind.
@@ -127,14 +137,14 @@ void DrawLiveStats()
             uint8_t flags = *((uint8_t *)houses[i] + HC_FLAGS2);
             int *remap = (flags & DEAD_FLAG) ? greyRemap : Stats_GetPlayerRemap(houses[i]);
             Stats_FillRect(vp, cardX, y, cardW, cardH, BACK_COLOR);
-            Stats_DrawCardBox(vp, cardX, y, cardW, cardH, *(uint8_t *)remap /* BrightColor */);
-            y += cardH + cardGap;
+            Stats_DrawCardBox(vp, cardX, y, cardW, cardH, *((uint8_t *)remap + 1) /* RemapControlType.Color */);
+            y += cardH + CARD_GAP;
         }
         pb_watcom_hidpage_unlock();
     }
 
     // Pass 2: text.
-    int y = CARD_TOP_Y + pad;
+    int y = CARD_TOP_Y + CARD_TEXT_TOP;
     for (int i = 0; i < players; i++)
     {
         int *house = houses[i];
@@ -147,23 +157,30 @@ void DrawLiveStats()
         int killed = Stats_UnitsKilled(house);
         int buildings = *(int *)((void *)house + HC_CurrentBuildingCount);
 
-        Fancy_Text_Print(playerName, textLeft, y, remap, BACK_COLOR, PRINT_LEFT);
-        Fancy_Text_Print("%d $", textRight, y, remap, BACK_COLOR, PRINT_RIGHT, money);
+        Fancy_Text_Print(playerName, textLeft, y, remap, TEXT_BACK, PRINT_LEFT);
+        Fancy_Text_Print("%d $", textRight, y, remap, TEXT_BACK, PRINT_RIGHT, money);
 
         if (compact)
         {
-            Fancy_Text_Print("%d killed  %d units  %d bldg", textLeft, y + rowHeight, remap, BACK_COLOR,
-                             PRINT_LEFT, killed, alive, buildings);
+            // The font is ~7.7px per character, so the words don't fit on one line.
+            Fancy_Text_Print("K %d  U %d  B %d", textLeft, y + pitch, remap, TEXT_BACK, PRINT_LEFT,
+                             killed, alive, buildings);
         }
         else
         {
-            Fancy_Text_Print("%d Enemies Killed", textLeft, y + rowHeight, remap, BACK_COLOR, PRINT_LEFT, killed);
-            Fancy_Text_Print("%d Units Alive", textLeft, y + rowHeight * 2, remap, BACK_COLOR, PRINT_LEFT, alive);
-            Fancy_Text_Print("%d Buildings", textLeft, y + rowHeight * 3, remap, BACK_COLOR, PRINT_LEFT, buildings);
+            Fancy_Text_Print("%d Enemies Killed", textLeft, y + pitch, remap, TEXT_BACK, PRINT_LEFT, killed);
+            Fancy_Text_Print("%d Units Alive", textLeft, y + pitch * 2, remap, TEXT_BACK, PRINT_LEFT, alive);
+            Fancy_Text_Print("%d Buildings", textLeft, y + pitch * 3, remap, TEXT_BACK, PRINT_LEFT, buildings);
         }
 
-        y += cardH + cardGap;
+        y += cardH + CARD_GAP;
     }
+}
+
+static int Stats_Fits(int players, int rows, int pitch, int available)
+{
+    int cardH = rows * pitch + CARD_EXTRA_HEIGHT;
+    return players * cardH + (players - 1) * CARD_GAP <= available;
 }
 
 // The house shown on card slot 0..7 (Multi1..Multi8), or NULL if that slot has no
