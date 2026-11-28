@@ -15,21 +15,24 @@ cextern OilPump_Pay
 %assign BTYPE_IS_CAPTUREABLE        0x20    ; bit 5
 
 ; HouseClass::AI(void) - income tick.
-; Runs once per house per game frame, with eax = HouseClass *this.
-; Replaces the first two instructions after the prologue
-;   mov [ebp-0x58], eax        ; 89 45 A8
-;   test byte [eax+0x42], 0x20 ; F6 40 42 20
-; which are re-executed below, so the jnz at 0x004D4149 still sees the right flags.
-@HACK 0x004D4142, _HouseClass__AI_Oil_Pump_Income
+; Runs once per house per game frame. Hooked at 0x004D416A, just after the start of the
+; function where all paths rejoin. The earlier bytes are taken by other patches:
+; src/radar_spectator.asm owns 0x004D4145-0x004D414B and src/coop.asm jumps from
+; 0x004D415D to 0x004D416A (so the hook starts exactly at that jump target). The hook
+; replaces
+;   mov  eax, [ebp-0x58]       ; 8B 45 A8
+;   test byte [eax+0x43], 4    ; F6 40 43 04   (both re-executed below)
+; and the jz at 0x004D4171 still sees the right flags. HouseClass *this is at [ebp-0x58].
+@HACK 0x004D416A, _HouseClass__AI_Oil_Pump_Income
     pushad
-    push    eax                     ; HouseClass *
+    push    dword [ebp-0x58]        ; HouseClass *
     call    OilPump_Pay
     add     esp, 4
     popad
 
-    mov     [ebp-0x58], eax
-    test    byte [eax+0x42], 0x20
-    jmp     0x004D4149
+    mov     eax, [ebp-0x58]
+    test    byte [eax+0x43], 4
+    jmp     0x004D4171
 @ENDHACK
 
 ; BuildingTypeClass::Read_INI(CCINIClass &) - make the Oil Pump capturable.
