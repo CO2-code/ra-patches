@@ -17,6 +17,13 @@ SHIPPED_SHA256 = "3d9eef850b9d59191330d3dc4a60ca1a1741663d62bf4c817f1203db813af6
 ROOT = Path(__file__).resolve().parents[2]
 
 
+# Bytes the oil pump hooks (src/oil_pump.asm) overwrite; checked so a differently patched exe is refused.
+OIL_PUMP_RETAIL_BYTES = {
+    0x004D416A: bytes.fromhex("8b45a8f6404304"),
+    0x00453EFC: bytes.fromhex("881ac1e00509"),
+}
+
+
 def align(value, alignment):
     return (value + alignment - 1) // alignment * alignment
 
@@ -107,6 +114,9 @@ def build(source, output, trace=False, native=True):
         if native:
             sources.append(("native-hooks", ROOT / "src/replay-native-hooks.asm"))
             sources.append(("controls-hooks", ROOT / "src/replay-controls-hooks.asm"))
+            # Oil Pump income + Engineer capture change game state, so a replay recorded with
+            # them only stays in sync if the replay build applies them too.
+            sources.append(("oil-pump", ROOT / "src/oil_pump.asm"))
         if trace:
             sources.append(("trace", ROOT / "tools/replay/trace.asm"))
         for name, asm in sources:
@@ -121,7 +131,8 @@ def build(source, output, trace=False, native=True):
                             ("worldstate-export", ROOT / "src/worldstate-export.c"),
                             ("controls", ROOT / "src/replay-controls.c"),
                             # Replaces the shipped exe's old spectator stats panel (see replay-spectator.asm)
-                            ("spectators", ROOT / "src/spectators-func.c")]:
+                            ("spectators", ROOT / "src/spectators-func.c"),
+                            ("oil-pump-func", ROOT / "src/oil_pump-func.c")]:
                 obj = work / f"{name}.o"
                 subprocess.run(["gcc", "-m32", "-Os", "-std=gnu99", "-ffreestanding", "-fno-builtin", "-fno-strict-aliasing",
                                 "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
@@ -174,6 +185,9 @@ def build(source, output, trace=False, native=True):
         used.update(span)
         offset = image.offset(address, length)
         before = bytes(image.data[offset:offset + length])
+        expected = OIL_PUMP_RETAIL_BYTES.get(address)
+        if expected is not None and before[:len(expected)] != expected:
+            raise ValueError(f"Unexpected bytes at {address:#x} (oil pump hook): {before.hex()}")
         image.data[offset:offset + length] = replacement
         audit.append(dict(address=hex(address), before=before.hex(), after=replacement.hex()))
     if image.append_code(payload) != payload_base:
