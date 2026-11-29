@@ -113,7 +113,7 @@ static const unsigned char *resolve_ccptr(uint32_t heap_global_addr, int32_t ccp
     stride = *(const uint32_t *)(heap + 0x04);
     total = *(const uint32_t *)(heap + 0x08);
     buffer = *(const unsigned char * const *)(heap + 0x10);
-    if (!buffer || stride < 16u || stride > 8192u || (uint32_t)ccptr_id >= total) return 0;
+    if (!buffer || stride < 16u || stride > 65536u || (uint32_t)ccptr_id >= total) return 0;
     return buffer + (uint32_t)ccptr_id * stride;
 }
 

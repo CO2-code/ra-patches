@@ -46,7 +46,7 @@ static const unsigned char *Oil_ResolveCCPtr(uint32_t heapGlobalAddr, int32_t id
     uint32_t stride = *(const uint32_t *)(heap + 0x04);
     uint32_t total = *(const uint32_t *)(heap + 0x08);
     const unsigned char *buffer = *(const unsigned char * const *)(heap + 0x10);
-    if (!buffer || stride < 16u || stride > 8192u || (uint32_t)id >= total) return 0;
+    if (!buffer || stride < 16u || stride > 65536u || (uint32_t)id >= total) return 0;
     return buffer + (uint32_t)id * stride;
 }
 
