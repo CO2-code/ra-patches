@@ -186,7 +186,7 @@ def build(source, output, trace=False, native=True):
         offset = image.offset(address, length)
         before = bytes(image.data[offset:offset + length])
         expected = OIL_PUMP_RETAIL_BYTES.get(address)
-        if expected is not None and before[:len(expected)] != expected:
+        if expected is not None and before != expected[:len(before)]:
             raise ValueError(f"Unexpected bytes at {address:#x} (oil pump hook): {before.hex()}")
         image.data[offset:offset + length] = replacement
         audit.append(dict(address=hex(address), before=before.hex(), after=replacement.hex()))
