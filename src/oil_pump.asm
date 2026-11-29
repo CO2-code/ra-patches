@@ -15,15 +15,15 @@ cextern OilPump_Pay
 %assign BTYPE_IS_CAPTUREABLE        0x20    ; bit 5
 
 ; HouseClass::AI(void) - income tick.
-; Runs once per house per game frame. Hooked at 0x004D416A, just after the start of the
-; function where all paths rejoin. The earlier bytes are taken by other patches:
-; src/radar_spectator.asm owns 0x004D4145-0x004D414B and src/coop.asm jumps from
-; 0x004D415D to 0x004D416A (so the hook starts exactly at that jump target). The hook
-; replaces
+; Runs once per house per game frame. Hooked at 0x004D423E, where every path through the
+; first half of HouseClass::AI rejoins. The earlier win/lose blocks are gated by
+; "cmp byte [0x0067F2B4], 0 / jnz" and are skipped in some game modes, so hooking inside
+; them (0x4D416A, my first try) never ran in multiplayer/skirmish. Nothing else patches
+; 0x4D423E-0x4D4244. The hook replaces
 ;   mov  eax, [ebp-0x58]       ; 8B 45 A8
-;   test byte [eax+0x43], 4    ; F6 40 43 04   (both re-executed below)
-; and the jz at 0x004D4171 still sees the right flags. HouseClass *this is at [ebp-0x58].
-@HACK 0x004D416A, _HouseClass__AI_Oil_Pump_Income
+;   test byte [eax+0x43], 2 ; F6 40 43 02   (both re-executed below)
+; and the jz at 0x004D4245 still sees the right flags. HouseClass *this is at [ebp-0x58].
+@HACK 0x004D423E, _HouseClass__AI_Oil_Pump_Income
     pushad
     push    dword [ebp-0x58]        ; HouseClass *
     call    OilPump_Pay
@@ -31,8 +31,8 @@ cextern OilPump_Pay
     popad
 
     mov     eax, [ebp-0x58]
-    test    byte [eax+0x43], 4
-    jmp     0x004D4171
+    test    byte [eax+0x43], 2
+    jmp     0x004D4245
 @ENDHACK
 
 ; BuildingTypeClass::Read_INI(CCINIClass &) - make the Oil Pump capturable.
