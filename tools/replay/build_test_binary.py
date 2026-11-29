@@ -20,7 +20,10 @@ ROOT = Path(__file__).resolve().parents[2]
 # Bytes the oil pump hooks (src/oil_pump.asm) overwrite; checked so a differently patched exe is refused.
 OIL_PUMP_RETAIL_BYTES = {
     0x004D423E: bytes.fromhex("8b45a8f6404302"),
-    0x00453EFC: bytes.fromhex("881ac1e00509"),
+    0x00453FFB: bytes.fromhex("8d65f05f5e595b5dc3"),
+    0x004EFC87: bytes.fromhex("f68092010000207441"),
+    0x004EC594: bytes.fromhex("0f84aa00000085db0f84a2000000"),
+    0x0045B314: bytes.fromhex("8088d700000004"),
 }
 
 
