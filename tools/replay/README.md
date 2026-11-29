@@ -43,20 +43,32 @@ before factory/placement changes. Viewer commands never enter the simulation, so
 opens the modal dialog directly and Abort Mission ends the viewer.
 
 `src/replay-native.c` records setup before spawner scrubbing, streams compression,
-validates playback and compares frame/RNG/CRC samples. `replay-native-hooks.asm`
-bridges Watcom register calls to cdecl and redirects only the recording object.
+validates playback and compares frame/RNG/CRC samples. Version-3 recordings also
+store accepted incoming chat and the local player's displayed messages with their
+frame, sender and color; playback restores those messages without network traffic.
+Version-2 recordings remain readable. `replay-native-hooks.asm` bridges Watcom
+register calls to cdecl, redirects only the recording object, and runs the world-state
+exporter during playback outside fast-seek intervals.
 `src/spawn.asm` binds the provider, defers header saving until options are loaded,
 aborts invalid playback, and skips live networking. `shipped-spawner.asm` adapts
 the already-linked package spawner to the same behavior.
 
-See [CLIENT-INTEGRATION.md](CLIENT-INTEGRATION.md) for package settings, supported
-viewer behavior and limits; [NATIVE-FORMAT.md](NATIVE-FORMAT.md) documents the file.
+`replay-controls.c` and `replay-controls-hooks.asm` provide the in-game playback
+bar, pause/resume, speed adjustment, frame stepping and seeking. `spectators-func.c`
+draws live player-stat cards. The Oil Pump hooks make the neutral pump capturable,
+repairable, and income-producing; both income and capture are part of the replay
+simulation patch so recordings use the same game rules.
+
+`worldstate-export.c` writes periodic JSONL snapshots during replay playback for
+offline inspection. See [WORLDSTATE-EXPORT.md](WORLDSTATE-EXPORT.md),
+[CLIENT-INTEGRATION.md](CLIENT-INTEGRATION.md) and [NATIVE-FORMAT.md](NATIVE-FORMAT.md).
 There is no external replay launcher or client-source dependency.
 
 ## Checks
 
 ```powershell
 python -m pip install unicorn
+python tools/replay/test_native_replay.py
 python tools/replay/test_hooks.py out/ra95-trace.dat
 python tools/replay/native_smoke_test.py --game-dir C:/Games/RedAlert --binary out/ra95-trace.dat --out out/native-smoke
 python tools/replay/native_replay.py "out/native-smoke/Replays/native smoke.repcheck"
@@ -70,7 +82,7 @@ files and an intentionally divergent but correctly hashed state sample. It uses
 only its own manifest-verified child processes. Its temporary developer install
 is separate from production, which runs directly in the client game directory.
 
-Twenty-one emitted-x86 tests cover queue/RNG/header/sidebar and offline startup. The raw-stream
+Twenty-three emitted-x86 tests cover queue/RNG/header/sidebar, offline startup and chat capture. Four format tests cover version-2 compatibility and version-3 chat validation. The raw-stream
 development tools (`replay_test.py`, `smoke_test.py`, `--legacy-raw`) remain useful
 for individual queue regressions; they are not installed or used by the client.
 
@@ -78,5 +90,5 @@ The native provider also reproduced all 11,522 frame/RNG/CRC samples from the
 longer local human recording. Fresh native recording/playback reproduces its
 samples as well. Earlier raw-queue regressions include two-peer protocol 2/rate 3
 and protocol 0/rate 5 games. Broad real-network, custom-map, defeat, alliance and
-special-weapon coverage remains review work. Campaigns, resumed saves and YR's
-advanced viewer controls are outside this initial port.
+special-weapon coverage remains review work. Campaigns and resumed saves are outside this initial port. The new replay controls
+are RA1-native and do not depend on the YR viewer widgets.

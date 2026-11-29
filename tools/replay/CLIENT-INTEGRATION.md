@@ -63,8 +63,8 @@ completion, sample counts, rejected files and the first state mismatch.
 
 The existing client consumes the `YRRP` version-1 metadata header and raw-deflate
 UTF-8 setup/map fields. It skips additive header bytes using HeaderSize. RA1 uses
-an `RA1N` version-2 extension and its own compressed native command/check streams;
-this is not a YR command recording. See [NATIVE-FORMAT.md](NATIVE-FORMAT.md).
+an `RA1N` version-3 extension with compressed native command, state-check and chat
+streams. Version-2 files remain readable without chat; this is not a YR command recording. See [NATIVE-FORMAT.md](NATIVE-FORMAT.md).
 
 The game validates offsets, lengths, allocation limits, native event structure,
 SHA-256 payload hashes and its engine fingerprint. The client retains its
@@ -83,9 +83,13 @@ with a free camera. Viewer orders are discarded before simulation effects.
 The sidebar Options button, Escape and the resign hotkey open the game's normal
 Options dialog during playback. It is modal, so it pauses playback while open, and
 its Abort Mission button leaves the viewer immediately. Recorded commands
-reproduce game-speed changes. YR's observer/house switching, checkpoint seeking, pause/speed viewer controls, camera following, selections and
-chat overlays have not been ported. Those controls are hidden through package
-INI, and their launch tags do not replace recorded simulation settings.
+reproduce game-speed changes. The RA1 replay bar provides pause/resume, speed adjustment, single-frame stepping
+while paused, 15-second rewind/advance, and jumps to the start/end. Hotkeys are
+Space (pause), `-`/`[` (slower), `=`/`]` (faster), `,` (rewind), `.` (advance or
+single-frame step), Home (start), End (end), and H (show/hide the bar). Seeking uses
+multiplayer-aware snapshots. YR observer/house switching, camera following and
+unit selection are not part of this port. The package INI hides unimplemented YR
+viewer controls; launch tags do not replace recorded simulation settings.
 
 Duration uses the recorded initial speed, not measured wall-clock time across
 speed changes. The CRC is a useful native state check, not a complete game-state

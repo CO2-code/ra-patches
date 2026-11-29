@@ -17,6 +17,16 @@ SHIPPED_SHA256 = "3d9eef850b9d59191330d3dc4a60ca1a1741663d62bf4c817f1203db813af6
 ROOT = Path(__file__).resolve().parents[2]
 
 
+# Bytes the oil pump hooks (src/oil_pump.asm) overwrite; checked so a differently patched exe is refused.
+OIL_PUMP_RETAIL_BYTES = {
+    0x004D423E: bytes.fromhex("8b45a8f6404302"),
+    0x00453FFB: bytes.fromhex("8d65f05f5e595b5dc3"),
+    0x004EFC87: bytes.fromhex("f68092010000207441"),
+    0x004EC594: bytes.fromhex("0f84aa00000085db0f84a2000000"),
+    0x0045B314: bytes.fromhex("8088d700000004"),
+}
+
+
 def align(value, alignment):
     return (value + alignment - 1) // alignment * alignment
 
@@ -105,7 +115,14 @@ def build(source, output, trace=False, native=True):
                    ("replay-sidebar", ROOT / "src/replay_sidebar.asm"),
                    ("replay-spectator", ROOT / "tools/replay/replay-spectator.asm")]
         if native:
+            sources.extend([("chat", ROOT / "src/chat.asm"),
+                            ("chat-self", ROOT / "src/ingame_display_messages_from_yourself.asm"),
+                            ("chat-test-stubs", ROOT / "tools/replay/chat-test-stubs.asm")])
             sources.append(("native-hooks", ROOT / "src/replay-native-hooks.asm"))
+            sources.append(("controls-hooks", ROOT / "src/replay-controls-hooks.asm"))
+            # Oil Pump income + Engineer capture change game state, so a replay recorded with
+            # them only stays in sync if the replay build applies them too.
+            sources.append(("oil-pump", ROOT / "src/oil_pump.asm"))
         if trace:
             sources.append(("trace", ROOT / "tools/replay/trace.asm"))
         for name, asm in sources:
@@ -116,7 +133,12 @@ def build(source, output, trace=False, native=True):
             objects.append(str(obj))
         if native:
             for name, c in [("native", ROOT / "src/replay-native.c"),
-                            ("miniz", ROOT / "src/vendor/miniz/miniz.c")]:
+                            ("miniz", ROOT / "src/vendor/miniz/miniz.c"),
+                            ("worldstate-export", ROOT / "src/worldstate-export.c"),
+                            ("controls", ROOT / "src/replay-controls.c"),
+                            # Replaces the shipped exe's old spectator stats panel (see replay-spectator.asm)
+                            ("spectators", ROOT / "src/spectators-func.c"),
+                            ("oil-pump-func", ROOT / "src/oil_pump-func.c")]:
                 obj = work / f"{name}.o"
                 subprocess.run(["gcc", "-m32", "-Os", "-std=gnu99", "-ffreestanding", "-fno-builtin", "-fno-strict-aliasing",
                                 "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
@@ -169,6 +191,9 @@ def build(source, output, trace=False, native=True):
         used.update(span)
         offset = image.offset(address, length)
         before = bytes(image.data[offset:offset + length])
+        expected = OIL_PUMP_RETAIL_BYTES.get(address)
+        if expected is not None and before != expected[:len(before)]:
+            raise ValueError(f"Unexpected bytes at {address:#x} (oil pump hook): {before.hex()}")
         image.data[offset:offset + length] = replacement
         audit.append(dict(address=hex(address), before=before.hex(), after=replacement.hex()))
     if image.append_code(payload) != payload_base:
