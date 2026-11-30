@@ -36,6 +36,22 @@ def load_manifest_expected_bytes():
     return result
 
 
+def load_manifest_addresses():
+    """Load the set of all hook addresses recorded in the address manifest.
+
+    Returns a set of virtual address integers. The additive builder compiles
+    only a subset of the repository's ASM files, so not every manifest entry
+    will appear in a given build; conversely, every emitted patch descriptor
+    must have a corresponding manifest entry.
+    """
+    manifest_path = ROOT / "tools" / "replay" / "addresses.json"
+    if not manifest_path.is_file():
+        return set()
+    with open(manifest_path) as f:
+        manifest = json.load(f)
+    return {hook["address_int"] for hook in manifest.get("hooks", [])}
+
+
 def align(value, alignment):
     return (value + alignment - 1) // alignment * alignment
 
@@ -197,6 +213,17 @@ def build(source, output, trace=False, native=True):
         if cursor + length > len(patches):
             raise ValueError(f"Invalid patch descriptor at {cursor - 8:#x}: "
                              f"{address:#x}, {length}; section length {len(patches)}")
+        # Reject patch descriptors whose address has no corresponding entry
+        # in the address manifest. The additive builder only compiles a subset
+        # of the repository's ASM files, but every emitted descriptor must have
+        # a manifest entry so we can validate original bytes.
+        manifest_addresses = load_manifest_addresses()
+        if address not in manifest_addresses:
+            raise ValueError(
+                f"Patch descriptor at {address:#x} has no manifest entry; "
+                f"add build_test_binary.py's --check-manifest to validate "
+                f"manifest completeness, or add the address to addresses.json"
+            )
         replacement = patches[cursor:cursor + length]
         cursor += length
         span = set(range(address, address + length))

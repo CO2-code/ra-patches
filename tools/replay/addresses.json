@@ -192,6 +192,61 @@
       "verified": false
     },
     {
+      "address": "0x00462860",
+      "address_int": 4597856,
+      "file": "src/replay-native-hooks.asm",
+      "line": 60,
+      "type": "FILE_HOOK",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Replay_Native_Write",
+      "verified": false
+    },
+    {
+      "address": "0x004628B0",
+      "address_int": 4597936,
+      "file": "src/replay-native-hooks.asm",
+      "line": 61,
+      "type": "FILE_HOOK",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Replay_Native_Read",
+      "verified": false
+    },
+    {
+      "address": "0x00462958",
+      "address_int": 4598104,
+      "file": "src/replay-native-hooks.asm",
+      "line": 62,
+      "type": "FILE_HOOK",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Replay_Native_Seek",
+      "verified": false
+    },
+    {
+      "address": "0x004629CC",
+      "address_int": 4598220,
+      "file": "src/replay-native-hooks.asm",
+      "line": 63,
+      "type": "FILE_HOOK",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Replay_Native_Size",
+      "verified": false
+    },
+    {
+      "address": "0x00462AA8",
+      "address_int": 4598440,
+      "file": "src/replay-native-hooks.asm",
+      "line": 64,
+      "type": "FILE_HOOK",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Replay_Native_Close",
+      "verified": false
+    },
+    {
       "address": "0x00462AF2",
       "address_int": 4598514,
       "file": "src/cache_important_mix_files.asm",

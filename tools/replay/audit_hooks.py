@@ -15,22 +15,23 @@ the supported retail build, or manifest completeness/metadata checks fail.
 import hashlib
 import json
 import re
-import struct
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-# Reuse the PE parser from build_test_binary instead of duplicating it.
+# Reuse the PE parser and the single source of truth for the supported
+# retail binary SHA-256 from build_test_binary.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_test_binary import PE  # noqa: E402
+from build_test_binary import PE, SHIPPED_SHA256  # noqa: E402
 
 MANIFEST_PATH = Path(__file__).resolve().parent / "addresses.json"
 SRC_DIR = Path(__file__).resolve().parents[2] / "src"
 TOOLS_REPLAY_DIR = Path(__file__).resolve().parents[2] / "tools" / "replay"
 
-# Known mutually-exclusive build-configuration pairs. Hooks sharing the same
-# address across these file pairs are alternative implementations for different
-# builds and must NOT be reported as overlapping errors.
+# Known mutually-exclusive build-configuration file pairs. Hooks sharing the
+# same address AND length across these file pairs are alternative
+# implementations for different builds and must NOT be reported as overlapping
+# errors. Only exact (address, length) matches are exempted.
 CROSS_CONFIG_FILES = {
     frozenset({"src/spectator.asm", "tools/replay/replay-spectator.asm"}),
     frozenset({"src/replay-native-hooks.asm", "tools/replay/trace.asm"}),
@@ -76,6 +77,13 @@ def validate_manifest_metadata(manifest):
     errors = []
     expected_sha = manifest.get("supported_binary_sha256", "")
     hooks = manifest.get("hooks", [])
+
+    # SHA-256 must match the builder's single source of truth.
+    if expected_sha != SHIPPED_SHA256:
+        errors.append(
+            f"supported_binary_sha256 ({expected_sha}) does not match "
+            f"build_test_binary.py SHIPPED_SHA256 ({SHIPPED_SHA256})"
+        )
 
     # SHA-256 format check
     if not re.fullmatch(r"[0-9a-f]{64}", expected_sha or ""):
@@ -129,25 +137,18 @@ def validate_manifest_completeness(manifest):
     """Cross-check manifest against actual patch declarations in source files.
 
     Scans all .asm files under src/ and tools/replay/ for hack/@HACK/@PATCH/
-    @CLEAR/@LJMP/@CALL/@REPLACE/@CALLC/@SET declarations and compares against
-    the manifest.
+    @CLEAR/@LJMP/@CALL/@REPLACE/@CALLC/@SET/FILE_HOOK declarations and compares
+    against the manifest.
 
     Returns (missing_from_manifest, stale_in_manifest) lists of descriptions.
     """
-    # Known mutually-exclusive build configurations. A source file in one
-    # config may have a hook at the same address as a source file in another
-    # config; both are valid but only one is active per build.
-    build_configs = {
-        "full": str(SRC_DIR),
-        "additive": str(TOOLS_REPLAY_DIR),
-    }
-
     # Regexes for patch declarations in NASM source
     patch_re = re.compile(
         r"""
         ^\s*(?:;.*\n)?                          # optional leading comment
         (?:
-            hack\s+0x[0-9A-Fa-f]+               # hack(addr)
+            FILE_HOOK\s+0x[0-9A-Fa-f]+          # FILE_HOOK(addr, ...)
+            | hack\s+0x[0-9A-Fa-f]+             # hack(addr)
             | hack\s+0x[0-9A-Fa-f]+,\s*0x[0-9A-Fa-f]+  # hack(addr, end)
             | @HACK\s+0x[0-9A-Fa-f]+            # @HACK(addr, name)
             | @PATCH\s*\(\s*0x[0-9A-Fa-f]+      # @PATCH(addr)
@@ -205,7 +206,7 @@ def validate_manifest_completeness(manifest):
 def audit(binary_path, manifest_path=MANIFEST_PATH):
     manifest = load_manifest(manifest_path)
 
-    # 0. Validate manifest metadata
+    # 0. Validate manifest metadata (includes SHA-256 agreement as hard error)
     meta_errors = validate_manifest_metadata(manifest)
     expected_sha = manifest.get("supported_binary_sha256", "")
     hooks = manifest.get("hooks", [])
@@ -223,13 +224,6 @@ def audit(binary_path, manifest_path=MANIFEST_PATH):
     print(f"Actual   SHA-256: {actual_sha}")
     print(f"SHA-256 match:    {'YES' if sha_ok else 'NO'}")
     print()
-
-    # Cross-check manifest SHA-256 with builder's SHIPPED_SHA256
-    builder_sha = "3d9eef850b9d59191330d3dc4a60ca1a1741663d62bf4c817f1203db813af60e"
-    if expected_sha != builder_sha:
-        print(f"WARNING: manifest SHA-256 ({expected_sha}) differs from "
-              f"build_test_binary.py SHIPPED_SHA256 ({builder_sha})")
-        print()
 
     if not sha_ok:
         print("Refusing to audit: binary is not the supported retail build.")
@@ -319,9 +313,15 @@ def audit(binary_path, manifest_path=MANIFEST_PATH):
             b_start, b_end, b_file, b_line = ranges[j]
             if b_start >= a_end:
                 break  # sorted, no more overlaps with this a
-            # Check if this is a known cross-configuration duplicate
+            # Check if this is an exact cross-configuration duplicate:
+            # same address, same length, from a known cross-config file pair.
             pair = frozenset({a_file, b_file})
-            if pair in CROSS_CONFIG_FILES:
+            is_exact_dup = (
+                pair in CROSS_CONFIG_FILES
+                and a_start == b_start
+                and a_end == b_end
+            )
+            if is_exact_dup:
                 cross_config_dups.append(
                     f"0x{a_start:08X}-0x{a_end:08X} ({a_file}:{a_line}) ~ "
                     f"0x{b_start:08X}-0x{b_end:08X} ({b_file}:{b_line}) "
