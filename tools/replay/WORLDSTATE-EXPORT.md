@@ -10,7 +10,7 @@ Each line contains:
 - `objects`: active entries read from the five RA1 object heaps (aircraft, buildings, infantry, units, vessels).
 - `houses`: active house records with identity, color, credits, power, defeat/spectator flags, and current object counts.
 
-Object records currently include the pool name, RTTI, heap ID, X/Y lepton coordinates, current strength, and limbo state. The exporter deliberately leaves owner, type ID, maximum strength, facings, and mission as null until their exact RA1 runtime offsets are verified. `objectsComplete` is false to prevent consumers from treating this as a complete object schema.
+Object records currently include the pool name, RTTI, heap ID, X/Y lepton coordinates, current strength, and limbo state. The fields `typeId`, `ownerHouseId`, `maxHp`, `facing`, `turretFacing`, and `mission` are emitted as JSON `null` until their exact RA1 runtime offsets are verified. `objectsComplete` is always `false` to prevent consumers from treating this as a complete object schema.
 
 House fields use the offsets already maintained in `inc/houseclass.h`. Object-pool traversal uses the `FixedHeapClass` layout from EA's `CODE/HEAP.H`: size, total count, active count, and backing buffer. The object common prefix follows `CODE/ABSTRACT.H` and `CODE/OBJECT.H`.
 

@@ -124,8 +124,7 @@ static void emit_pool(
     uint32_t active_ptrs_addr,
     uint32_t class_offset,
     uint32_t type_heap_addr,
-    uint32_t type_enum_offset,
-    int32_t turret_offset
+    uint32_t type_enum_offset
 ) {
     uint32_t active_count = *(const volatile uint32_t *)active_count_addr;
     const unsigned char * const *active_ptrs = *(const unsigned char * const * const *)active_ptrs_addr;
@@ -136,17 +135,11 @@ static void emit_pool(
     for (i = 0; i < active_count && !output_failed; i++) {
         const unsigned char *obj = active_ptrs[i];
         const unsigned char *type_ptr;
-        const unsigned char *house_ptr;
         uint32_t coord;
         int32_t x_lepton;
         int32_t y_lepton;
         int32_t type_id = -1;
-        int32_t owner_house_id = -1;
         int32_t hp;
-        int32_t max_hp = -1;
-        int32_t turret_facing = -1;
-        int32_t mission;
-        int has_turret = 0;
 
         if (!obj) continue;
         if (obj[0x00] != expected_rtti) continue;
@@ -160,8 +153,6 @@ static void emit_pool(
         type_ptr = resolve_ccptr(type_heap_addr, *(const int32_t *)(obj + class_offset));
         if (type_ptr) {
             type_id = (int32_t)*(const int8_t *)(type_ptr + type_enum_offset);
-            max_hp = (int32_t)*(const uint16_t *)(type_ptr + 0x12A);
-            has_turret = (type_ptr[0x139] & 0x40) ? 1 : 0;
             if (expected_rtti == 5 && coord != 0u) {
                 uint8_t bsize = type_ptr[0x1B2];
                 if (bsize < 9u) {
@@ -172,16 +163,7 @@ static void emit_pool(
             }
         }
 
-        house_ptr = resolve_ccptr(WS_ADDR_HOUSE_HEAP, *(const int32_t *)(obj + 0x93));
-        if (house_ptr && house_ptr[HC_HousesType] < 20u) {
-            owner_house_id = (int32_t)house_ptr[HC_HousesType];
-        }
-
         hp = (int32_t)*(const int16_t *)(obj + 0x25);
-        mission = (int32_t)*(const int8_t *)(obj + 0x27);
-        if (has_turret && turret_offset >= 0) {
-            turret_facing = (int32_t)obj[(uint32_t)turret_offset];
-        }
 
         if (object_count++) put_char(',');
         put_text("{\"pool\":");
@@ -190,24 +172,18 @@ static void emit_pool(
         put_unsigned((uint32_t)expected_rtti);
         put_text(",\"id\":");
         put_signed(*(const int32_t *)(obj + 0x01));
-        put_text(",\"typeId\":");
-        if (type_id >= 0) put_signed(type_id); else put_text("null");
-        put_text(",\"ownerHouseId\":");
-        if (owner_house_id >= 0) put_signed(owner_house_id); else put_text("null");
+        put_text(",\"typeId\":null");
+        put_text(",\"ownerHouseId\":null");
         put_text(",\"xLepton\":");
         put_signed(x_lepton);
         put_text(",\"yLepton\":");
         put_signed(y_lepton);
         put_text(",\"hp\":");
         put_signed(hp);
-        put_text(",\"maxHp\":");
-        if (max_hp > 0) put_signed(max_hp); else put_text("null");
-        put_text(",\"facing\":");
-        put_unsigned((uint32_t)obj[0xBA]);
-        put_text(",\"turretFacing\":");
-        if (turret_facing >= 0) put_signed(turret_facing); else put_text("null");
-        put_text(",\"mission\":");
-        put_signed(mission);
+        put_text(",\"maxHp\":null");
+        put_text(",\"facing\":null");
+        put_text(",\"turretFacing\":null");
+        put_text(",\"mission\":null");
         put_text(",\"isInLimbo\":false");
 
         if (expected_rtti == 28 && type_id == 7) {
@@ -258,13 +234,13 @@ void WorldState_ExportSnapshot(void) {
 
     put_text("{\"schema\":\"RARPP.WorldStateExport\",\"version\":1,\"frame\":");
     put_unsigned(frame);
-    put_text(",\"snapshotKind\":\"object-pool-full\",\"objectsComplete\":true,\"objects\":[");
+    put_text(",\"snapshotKind\":\"object-pool-full\",\"objectsComplete\":false,\"objects\":[");
 
-    emit_pool("aircraft", 1u, 0x0065D824u, 0x0065D84Cu, 0x146u, 0x00601820u, 0x196u, -1);
-    emit_pool("buildings", 5u, 0x0065D8BCu, 0x0065D8E4u, 0x0CDu, 0x0060181Cu, 0x1A4u, 0xBA);
-    emit_pool("infantry", 13u, 0x0065D9ECu, 0x0065DA14u, 0x141u, 0x00601824u, 0x196u, -1);
-    emit_pool("units", 28u, 0x0065DC4Cu, 0x0065DC74u, 0x15Cu, 0x00601830u, 0x196u, 0x178);
-    emit_pool("vessels", 30u, 0x0065DC98u, 0x0065DCC0u, 0x15Cu, 0x00601834u, 0x196u, 0x176);
+    emit_pool("aircraft", 1u, 0x0065D824u, 0x0065D84Cu, 0x146u, 0x00601820u, 0x196u);
+    emit_pool("buildings", 5u, 0x0065D8BCu, 0x0065D8E4u, 0x0CDu, 0x0060181Cu, 0x1A4u);
+    emit_pool("infantry", 13u, 0x0065D9ECu, 0x0065DA14u, 0x141u, 0x00601824u, 0x196u);
+    emit_pool("units", 28u, 0x0065DC4Cu, 0x0065DC74u, 0x15Cu, 0x00601830u, 0x196u);
+    emit_pool("vessels", 30u, 0x0065DC98u, 0x0065DCC0u, 0x15Cu, 0x00601834u, 0x196u);
 
     put_text("],\"houses\":[");
     for (i = 0; houses && i < house_count && i < 20u && !output_failed; i++) {
