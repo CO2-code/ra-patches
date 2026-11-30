@@ -17,18 +17,6 @@ SHIPPED_SHA256 = "3d9eef850b9d59191330d3dc4a60ca1a1741663d62bf4c817f1203db813af6
 ROOT = Path(__file__).resolve().parents[2]
 
 
-# Bytes the oil pump hooks (src/oil_pump.asm) overwrite; checked so a differently patched exe is refused.
-# These are also recorded in tools/replay/addresses.json and validated by the
-# manual audit tool (tools/replay/audit_hooks.py).
-OIL_PUMP_RETAIL_BYTES = {
-    0x004D423E: bytes.fromhex("8b45a8f6404302"),
-    0x00453FFB: bytes.fromhex("8d65f05f5e595b5dc3"),
-    0x004EFC87: bytes.fromhex("f68092010000207441"),
-    0x004EC594: bytes.fromhex("0f84aa00000085db0f84a2000000"),
-    0x0045B314: bytes.fromhex("8088d700000004"),
-}
-
-
 def load_manifest_expected_bytes():
     """Load expected original bytes from the address manifest.
 
@@ -217,17 +205,27 @@ def build(source, output, trace=False, native=True):
         used.update(span)
         offset = image.offset(address, length)
         before = bytes(image.data[offset:offset + length])
-        # Validate original bytes against the manifest (covers oil pump and
-        # any other hooks whose expected bytes have been recorded).
+        # Validate original bytes against the manifest (covers hooks whose
+        # expected bytes have been recorded). Compare the FULL expected
+        # signature, not just the patch overwrite length. The signature may be
+        # longer than the patch length (e.g. a multi-byte instruction where only
+        # the first few bytes are overwritten).
         expected = manifest_expected.get(address)
-        if expected is None:
-            expected = OIL_PUMP_RETAIL_BYTES.get(address)
-        if expected is not None and before != expected[:len(before)]:
-            source = "manifest" if address in manifest_expected else "oil pump"
-            raise ValueError(
-                f"Unexpected bytes at {address:#x} ({source} hook): "
-                f"expected {expected.hex()[:len(before)*2]}, got {before.hex()}"
-            )
+        if expected is not None:
+            sig_len = len(expected)
+            try:
+                sig_offset = image.offset(address, sig_len)
+            except ValueError:
+                raise ValueError(
+                    f"Unexpected bytes at {address:#x} (manifest hook): "
+                    f"expected signature ({sig_len} bytes) extends beyond section"
+                )
+            before_sig = bytes(image.data[sig_offset:sig_offset + sig_len])
+            if before_sig != expected:
+                raise ValueError(
+                    f"Unexpected bytes at {address:#x} (manifest hook): "
+                    f"expected {expected.hex()}, got {before_sig.hex()}"
+                )
         image.data[offset:offset + length] = replacement
         audit.append(dict(address=hex(address), before=before.hex(), after=replacement.hex()))
     if image.append_code(payload) != payload_base:

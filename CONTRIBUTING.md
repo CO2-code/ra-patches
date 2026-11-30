@@ -1,7 +1,33 @@
 # Contributing to ra-patches
 
-This is a hardening/documentation branch (`hardening/address-audit`). The
-`Replays-V1` branch must remain completely untouched.
+## Branch policy
+
+The `hardening/address-audit` branch is a hardening/documentation branch.
+The `Replays-V1` branch must remain completely untouched — do not modify
+gameplay code, hook addresses, or replay format on `Replays-V1`.
+
+Hardening-branch restrictions (apply only to `hardening/address-audit`):
+- Never modify `Replays-V1`.
+- Never change gameplay behavior, hook addresses, or replay format.
+- Never modify or overwrite the original `ra95.dat`.
+- Never commit the game binary.
+- Do not introduce CI requirements.
+- Do not introduce mandatory build-validation or release requirements.
+- Do not delete existing source files or features.
+- Preserve the existing additive builder behavior.
+- Do not perform broad cosmetic refactoring.
+
+General project contribution rules (apply to all branches):
+- Existing hook addresses are fixed retail offsets. They must not be
+  changed without verifying against the supported retail binary using the
+  audit tool. New hooks may be added, but each new address must be
+  recorded in the address manifest and its original bytes verified.
+- Gameplay changes outside the documented replay feature scope are not
+  prohibited in principle, but they are outside the scope of this branch
+  and should be proposed on `Replays-V1` or a dedicated feature branch.
+- The RA1N v2/v3 container format is specified in
+  `tools/replay/NATIVE-FORMAT.md`. Do not change it without updating the
+  spec, the container reader (`src/replay-native.c`), and the format tests.
 
 ## Repository structure
 
@@ -144,9 +170,11 @@ locations. It records, for each hook: virtual address, source file, source line,
 macro type, patch length, expected original bytes (where known), and a short
 description.
 
-Only 5 of 385 hooks currently have expected original bytes recorded (the Oil Pump
-hooks, from `build_test_binary.py`'s `OIL_PUMP_RETAIL_BYTES`). The remaining 380
-hooks need their expected bytes verified manually against the supported binary.
+Currently, 5 of 385 hooks have expected original bytes recorded (the Oil Pump
+hooks). The remaining 380 hooks need their expected bytes verified manually
+against the supported binary. The manifest completeness checker confirms that
+every source-file patch declaration is present in the manifest and vice versa,
+but it does NOT verify that all expected bytes have been filled in.
 
 ### Manual audit tool
 
@@ -157,26 +185,38 @@ python3 tools/replay/audit_hooks.py path/to/ra95.dat
 ```
 
 It:
-1. Verifies the input binary SHA-256 matches the supported retail build.
-2. Parses PE sections and maps virtual addresses to file offsets.
-3. Checks expected original bytes at each manifest address (where known).
-4. Detects overlapping patch ranges, out-of-range addresses, and truncated patches.
-5. Prints a readable report with per-hook verification status.
+1. Validates manifest metadata (address/address_int agreement, expected-byte
+   hex validity, SHA-256 agreement with build_test_binary.py).
+2. Verifies the input binary SHA-256 matches the supported retail build.
+3. Parses PE sections and maps virtual addresses to file offsets.
+4. Checks expected original bytes at each manifest address (where known),
+   comparing the FULL expected signature — not truncated to patch length.
+5. Detects overlapping patch ranges among all hooks with known length.
+6. Reports intentional cross-configuration duplicates (e.g. spectator.asm vs
+   replay-spectator.asm) separately from real overlaps.
+7. Prints a readable report with per-hook verification status.
 
 Exit code 0 = all auditable hooks verified. Exit code 1 = any failure.
 
+To check manifest completeness against source files (no binary needed):
+```
+python3 tools/replay/audit_hooks.py --check-manifest
+```
+
 ### Build-time validation
 
-`tools/replay/build_test_binary.py` already validates the 5 Oil Pump hook
-addresses against `OIL_PUMP_RETAIL_BYTES`. It now also cross-references every
-patch descriptor from the `.patch` section against the address manifest and
-fails the build if any manifest-recorded hook's original bytes do not match.
+`tools/replay/build_test_binary.py` validates every patch descriptor from the
+`.patch` section against the address manifest. If any manifest-recorded hook's
+original bytes do not match (full signature comparison), the build fails
+with a clear error. The Oil Pump checks remain intact as part of this
+manifest-driven validation.
 
 ### Adding expected bytes for a new hook
 
 1. Obtain the supported `ra95.dat` binary.
 2. Determine the original bytes at the hook address (e.g. with a disassembler or
-   hex editor, reading `length` bytes at the virtual address).
+   hex editor). Read the full expected signature length, which may be longer
+   than the patch overwrite length.
 3. Add the `expected_bytes` field to the corresponding entry in
    `tools/replay/addresses.json`.
 4. Run `python3 tools/replay/audit_hooks.py path/to/ra95.dat` to confirm it
@@ -190,9 +230,7 @@ fails the build if any manifest-recorded hook's original bytes do not match.
 - Work on feature/hardening branches (e.g. `hardening/address-audit`).
 - Base new branches on `Replays-V1` (commit `10f386208c90dfed4dadd58b5d563c3ddaac8a77`).
 - Do not merge hardening branches into `Replays-V1` or any release branch.
-- Commit messages should be descriptive and reference the affected component:
-  - `Align world-state exporter with documented incomplete schema`
-  - `Add address manifest and manual hook audit tool`
+- Commit messages should be descriptive and reference the affected component.
 - Each commit should be logically independent and independently reviewable.
 
 ## Testing expectations
@@ -202,44 +240,48 @@ fails the build if any manifest-recorded hook's original bytes do not match.
 | Test | Command | What it covers |
 |------|---------|----------------|
 | Format unit tests | `python3 tools/replay/test_native_replay.py` | RA1N v2/v3 container parsing |
-| Audit tool tests | `python3 tools/replay/test_audit_hooks.py` | PE parsing, VA mapping, byte comparison, overlap detection (synthetic PE) |
+| Audit tool tests | `python3 tools/replay/test_audit_hooks.py` | PE parsing, VA mapping, byte comparison, overlap detection, manifest metadata validation, manifest completeness (synthetic PE) |
 
 ### Tests that require the game binary
 
 | Test | Command | Requirements |
 |------|---------|--------------|
 | Manual address audit | `python3 tools/replay/audit_hooks.py ra95.dat` | Supported `ra95.dat` |
+| Manifest completeness check | `python3 tools/replay/audit_hooks.py --check-manifest` | None (source-only) |
 | Unicorn hook tests | `python3 tools/replay/test_hooks.py ra95-replay.dat` | `unicorn` Python module + built `ra95-replay.dat` |
 | Native smoke test | `python3 tools/replay/native_smoke_test.py …` | `ra95.dat` + isolated RA1 install |
 
-### What is NOT tested
+### What is NOT tested (requires the pristine retail binary and/or Windows RA1 install)
 
-- The full legacy Makefile build (untested on this branch)
+- Full address audit with expected-byte verification (only 5 of 385 hooks have expected bytes recorded)
 - Real-game recording/playback without a Windows RA1 installation
 - NASM/MinGW cross-compilation on Linux (toolchain not available in all environments)
+- The full legacy Makefile build (untested on this branch)
+- Unicorn x86 hook execution tests (`test_hooks.py`)
 
 ## Rules for safely introducing features
 
-1. **No gameplay changes.** Do not alter simulation behavior outside the documented
-   replay feature scope (recording, playback, world-state export, oil pump income,
-   spectator stats).
+1. **Existing hook addresses must not be changed without verification.**
+   Fixed retail addresses must not be modified. If a different retail build is
+   targeted, all addresses must be re-verified against that build using the
+   audit tool.
 
-2. **No hook address changes.** Fixed retail addresses must not be modified. If a
-   different retail build is targeted, all addresses must be re-verified.
+2. **New hooks may be added.** Each new hook must be recorded in the address
+   manifest, and its original bytes must be verified against the supported
+   retail binary before the change is considered complete.
 
-3. **No replay format changes.** The RA1N v2/v3 container format is specified in
-   `tools/replay/NATIVE-FORMAT.md`. Do not change it without updating the spec,
-   the container reader (`src/replay-native.c`), and the format tests.
+3. **No replay format changes.** The RA1N v2/v3 container format is specified
+   in `tools/replay/NATIVE-FORMAT.md`. Do not change it without updating the
+   spec, the container reader (`src/replay-native.c`), and the format tests.
 
 4. **Incremental ASM changes.** Do not mass-replace addresses to centralize them.
-   Any `.asm` refactoring must be incremental, demonstrably safe, and independently
-   reviewable. The address manifest is a documentation/audit tool, not a
-   replacement for the macros in the source files.
+   Any `.asm` refactoring must be incremental, demonstrably safe, and
+   independently reviewable. The address manifest is a documentation/audit
+   tool, not a replacement for the macros in the source files.
 
 5. **Preserve the additive builder.** `tools/replay/build_test_binary.py` must
    continue to work unchanged for its existing purpose. Extensions (like manifest
-   cross-referencing) must not break the oil pump validation or the patch
-   application flow.
+   cross-referencing) must not break the patch application flow.
 
 ## Warnings
 
@@ -255,3 +297,7 @@ fails the build if any manifest-recorded hook's original bytes do not match.
   descriptors into the `.patch` section. The build tool reads those descriptors,
   not the `.asm` source, to determine what to patch. If you change a macro, you
   change what gets emitted.
+- **Audit coverage is partial.** Only 5 of 385 hooks currently have expected
+  original bytes recorded. The audit tool verifies those 5 hooks and checks all
+  hooks for overlaps, but it cannot verify byte-level correctness for the
+  remaining 380 until their expected bytes are recorded in the manifest.
