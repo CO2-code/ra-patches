@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 # Bytes the oil pump hooks (src/oil_pump.asm) overwrite; checked so a differently patched exe is refused.
+# These are also recorded in tools/replay/addresses.json and validated by the
+# manual audit tool (tools/replay/audit_hooks.py).
 OIL_PUMP_RETAIL_BYTES = {
     0x004D423E: bytes.fromhex("8b45a8f6404302"),
     0x00453FFB: bytes.fromhex("8d65f05f5e595b5dc3"),
@@ -25,6 +27,25 @@ OIL_PUMP_RETAIL_BYTES = {
     0x004EC594: bytes.fromhex("0f84aa00000085db0f84a2000000"),
     0x0045B314: bytes.fromhex("8088d700000004"),
 }
+
+
+def load_manifest_expected_bytes():
+    """Load expected original bytes from the address manifest.
+
+    Returns a dict mapping virtual address -> expected bytes (only for hooks
+    whose expected_bytes are known in the manifest).
+    """
+    manifest_path = ROOT / "tools" / "replay" / "addresses.json"
+    if not manifest_path.is_file():
+        return {}
+    with open(manifest_path) as f:
+        manifest = json.load(f)
+    result = {}
+    for hook in manifest.get("hooks", []):
+        expected = hook.get("expected_bytes")
+        if expected is not None:
+            result[hook["address_int"]] = bytes.fromhex(expected)
+    return result
 
 
 def align(value, alignment):
@@ -168,6 +189,11 @@ def build(source, output, trace=False, native=True):
         patches = linked_image.section_data(b".patch")
         writable = linked_image.section_data(b".rstate")
         writable_address = next(linked_image.base + s[2] for s in linked_image.sections if s[0] == b".rstate")
+    # Load expected original bytes from the address manifest for all hooks
+    # that have them recorded. OIL_PUMP_RETAIL_BYTES is kept as the primary
+    # source for those five hooks and is also reflected in the manifest.
+    manifest_expected = load_manifest_expected_bytes()
+
     audit = []
     used = set()
     cursor = 0
@@ -191,9 +217,17 @@ def build(source, output, trace=False, native=True):
         used.update(span)
         offset = image.offset(address, length)
         before = bytes(image.data[offset:offset + length])
-        expected = OIL_PUMP_RETAIL_BYTES.get(address)
+        # Validate original bytes against the manifest (covers oil pump and
+        # any other hooks whose expected bytes have been recorded).
+        expected = manifest_expected.get(address)
+        if expected is None:
+            expected = OIL_PUMP_RETAIL_BYTES.get(address)
         if expected is not None and before != expected[:len(before)]:
-            raise ValueError(f"Unexpected bytes at {address:#x} (oil pump hook): {before.hex()}")
+            source = "manifest" if address in manifest_expected else "oil pump"
+            raise ValueError(
+                f"Unexpected bytes at {address:#x} ({source} hook): "
+                f"expected {expected.hex()[:len(before)*2]}, got {before.hex()}"
+            )
         image.data[offset:offset + length] = replacement
         audit.append(dict(address=hex(address), before=before.hex(), after=replacement.hex()))
     if image.append_code(payload) != payload_base:
