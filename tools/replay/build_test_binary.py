@@ -198,6 +198,24 @@ def build(source, output, trace=False, native=True):
     # source for those five hooks and is also reflected in the manifest.
     manifest_expected = load_manifest_expected_bytes()
 
+    # Save original bytes at manifest addresses before patching
+    # so we can compare against immutable input, not modified image data.
+    manifest_addresses = load_manifest_addresses()
+    original_bytes = {}
+    for addr in manifest_addresses:
+        try:
+            orig_len = None
+            # Find the patch length for this address from the manifest
+            for hook in manifest.get("hooks", []):
+                if hook["address_int"] == addr:
+                    orig_len = hook.get("length")
+                    break
+            if orig_len is not None:
+                orig_bytes = bytes(image.data[image.offset(addr, orig_len):image.offset(addr, orig_len) + orig_len])
+                original_bytes[addr] = orig_bytes
+        except ValueError:
+            pass
+
     audit = []
     used = set()
     cursor = 0
@@ -231,7 +249,11 @@ def build(source, output, trace=False, native=True):
             raise ValueError(f"Overlapping patches at {address:#x}")
         used.update(span)
         offset = image.offset(address, length)
-        before = bytes(image.data[offset:offset + length])
+        # Use saved original bytes if available, otherwise read from image.data
+        if address in original_bytes:
+            before = original_bytes[address]
+        else:
+            before = bytes(image.data[offset:offset + length])
         # Validate original bytes against the manifest (covers hooks whose
         # expected bytes have been recorded). Compare the FULL expected
         # signature, not just the patch overwrite length. The signature may be

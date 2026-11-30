@@ -170,7 +170,7 @@ locations. It records, for each hook: virtual address, source file, source line,
 macro type, patch length, expected original bytes (where known), and a short
 description.
 
-Currently, 5 of 385 hooks have expected original bytes recorded (the Oil Pump
+Currently, 5 of 390 hooks have expected original bytes recorded (the Oil Pump
 hooks). The remaining 380 hooks need their expected bytes verified manually
 against the supported binary. The manifest completeness checker confirms that
 every source-file patch declaration is present in the manifest and vice versa,
@@ -253,7 +253,7 @@ manifest-driven validation.
 
 ### What is NOT tested (requires the pristine retail binary and/or Windows RA1 install)
 
-- Full address audit with expected-byte verification (only 5 of 385 hooks have expected bytes recorded)
+- Full address audit with expected-byte verification (only 5 of 390 hooks have expected bytes recorded)
 - Real-game recording/playback without a Windows RA1 installation
 - NASM/MinGW cross-compilation on Linux (toolchain not available in all environments)
 - The full legacy Makefile build (untested on this branch)
