@@ -610,6 +610,17 @@
       "verified": false
     },
     {
+      "address": "0x004A7C0E",
+      "address_int": 4881422,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 24,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Sync_Delay();",
+      "verified": false
+    },
+    {
       "address": "0x004A7C60",
       "address_int": 4881504,
       "file": "src/replay-controls-hooks.asm",
@@ -1017,6 +1028,17 @@
       "verified": false
     },
     {
+      "address": "0x004BC6BE",
+      "address_int": 4966078,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 27,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Slide_Show(int,int) - Credits",
+      "verified": false
+    },
+    {
       "address": "0x004BD0DA",
       "address_int": 4968666,
       "file": "src/out_of_sync.asm",
@@ -1116,6 +1138,17 @@
       "verified": false
     },
     {
+      "address": "0x004BE76E",
+      "address_int": 4974446,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 28,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Expansion_Dialog();",
+      "verified": false
+    },
+    {
       "address": "0x004BEFED",
       "address_int": 4976621,
       "file": "src/max_units_bug.asm",
@@ -1146,6 +1179,17 @@
       "length": 5,
       "expected_bytes": null,
       "description": "",
+      "verified": false
+    },
+    {
+      "address": "0x004C470E",
+      "address_int": 4998926,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 30,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "GameControlsClass::Process(void)",
       "verified": false
     },
     {
@@ -1278,6 +1322,17 @@
       "length": 5,
       "expected_bytes": null,
       "description": "",
+      "verified": false
+    },
+    {
+      "address": "0x004CA2DC",
+      "address_int": 5022428,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 29,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "RedrawOptionsMenu(void) - Options Dialog",
       "verified": false
     },
     {
@@ -1985,6 +2040,17 @@
       "verified": false
     },
     {
+      "address": "0x004FD199",
+      "address_int": 5231001,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 31,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "LoadOptionsClass::Process(void) - Load/Save/Delete Mission Dialog",
+      "verified": false
+    },
+    {
       "address": "0x004FDB92",
       "address_int": 5233554,
       "file": "src/skirmish_savegames.asm",
@@ -2026,6 +2092,28 @@
       "length": 5,
       "expected_bytes": null,
       "description": "",
+      "verified": false
+    },
+    {
+      "address": "0x0050212A",
+      "address_int": 5251370,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 32,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Main_Menu(ulong)",
+      "verified": false
+    },
+    {
+      "address": "0x00503A10",
+      "address_int": 5257744,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 33,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Select_MPlayer_Game(void)",
       "verified": false
     },
     {
@@ -2106,6 +2194,17 @@
       "verified": false
     },
     {
+      "address": "0x00504C7F",
+      "address_int": 5262463,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 34,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "WWMessageBox::Process(char *,char *,char *,char *,int)",
+      "verified": false
+    },
+    {
       "address": "0x0050505F",
       "address_int": 5263455,
       "file": "src/improved_error_messages.asm",
@@ -2161,6 +2260,17 @@
       "verified": false
     },
     {
+      "address": "0x005099AC",
+      "address_int": 5282220,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 35,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Net_Join_Dialog(void)",
+      "verified": false
+    },
+    {
       "address": "0x00509C22",
       "address_int": 5282850,
       "file": "src/fix_multiplayer_settings_saving.asm",
@@ -2169,6 +2279,17 @@
       "length": 5,
       "expected_bytes": null,
       "description": "",
+      "verified": false
+    },
+    {
+      "address": "0x0050D517",
+      "address_int": 5297431,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 36,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Net_New_Dialog(void)",
       "verified": false
     },
     {
@@ -2205,6 +2326,72 @@
       "verified": false
     },
     {
+      "address": "0x0050F4E9",
+      "address_int": 5305577,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 37,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Test_Null_Modem(void)",
+      "verified": false
+    },
+    {
+      "address": "0x0050F8CD",
+      "address_int": 5306573,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 38,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Reconnect_Null_Modem(void)",
+      "verified": false
+    },
+    {
+      "address": "0x0050FF9E",
+      "address_int": 5308318,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 39,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Select_Serial_Dialog(void)",
+      "verified": false
+    },
+    {
+      "address": "0x00510918",
+      "address_int": 5310744,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 40,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Advanced_Modem_Settings(SerialSettingsType *)",
+      "verified": false
+    },
+    {
+      "address": "0x005117A7",
+      "address_int": 5314471,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 41,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Com_Settings_Dialog(SerialSettingsType *)",
+      "verified": false
+    },
+    {
+      "address": "0x00513C59",
+      "address_int": 5323865,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 42,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Com_Scenario_Dialog(int) - Skirmish Dialog",
+      "verified": false
+    },
+    {
       "address": "0x0051614C",
       "address_int": 5333324,
       "file": "src/fix_multiplayer_settings_saving.asm",
@@ -2213,6 +2400,28 @@
       "length": 5,
       "expected_bytes": null,
       "description": "",
+      "verified": false
+    },
+    {
+      "address": "0x005199A4",
+      "address_int": 5347748,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 43,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Phone_Dialog(void)",
+      "verified": false
+    },
+    {
+      "address": "0x0051A696",
+      "address_int": 5351062,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 44,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Edit_Phone_Dialog(PhoneEntryClass *)",
       "verified": false
     },
     {
@@ -2293,6 +2502,17 @@
       "verified": false
     },
     {
+      "address": "0x005291EA",
+      "address_int": 5411306,
+      "file": "src/shorter_multiplayer_reconnect_timer.asm",
+      "line": 20,
+      "type": "@HACK",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "",
+      "verified": false
+    },
+    {
       "address": "0x0052926B",
       "address_int": 5411435,
       "file": "src/print_dolist.asm",
@@ -2356,6 +2576,17 @@
       "length": 8,
       "expected_bytes": null,
       "description": "Wait_For_Players() - set connected bool to avoid showing the stats during the game",
+      "verified": false
+    },
+    {
+      "address": "0x00529CB3",
+      "address_int": 5414067,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 25,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Wait_For_Players();",
       "verified": false
     },
     {
@@ -2964,6 +3195,28 @@
       "verified": false
     },
     {
+      "address": "0x0053C673",
+      "address_int": 5490291,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 45,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "BGMessageBox(char *,int,int)",
+      "verified": false
+    },
+    {
+      "address": "0x0053C90D",
+      "address_int": 5490957,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 46,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "BGMessageBox(char *,int,int)",
+      "verified": false
+    },
+    {
       "address": "0x0053D7BE",
       "address_int": 5494718,
       "file": "src/read_scenario_ini.asm",
@@ -3137,6 +3390,28 @@
       "length": 5,
       "expected_bytes": null,
       "description": "",
+      "verified": false
+    },
+    {
+      "address": "0x005447F1",
+      "address_int": 5523441,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 47,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "ScoreClass::Input_Name(char *,int,int,char *)",
+      "verified": false
+    },
+    {
+      "address": "0x00544840",
+      "address_int": 5523520,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 48,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "ScoreClass::Input_Name(char *,int,int,char *)",
       "verified": false
     },
     {
@@ -3646,6 +3921,50 @@
       "verified": false
     },
     {
+      "address": "0x005507B0",
+      "address_int": 5572528,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 49,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "SoundControlsClass::Process(void)",
+      "verified": false
+    },
+    {
+      "address": "0x00550F57",
+      "address_int": 5574487,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 50,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Special_Dialog(int)",
+      "verified": false
+    },
+    {
+      "address": "0x0055168A",
+      "address_int": 5576330,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 51,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Fetch_Password(int,int,int)",
+      "verified": false
+    },
+    {
+      "address": "0x00551961",
+      "address_int": 5577057,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 52,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Fetch_Difficulty(int)",
+      "verified": false
+    },
+    {
       "address": "0x00551FC8",
       "address_int": 5578696,
       "file": "src/nocd.asm",
@@ -4009,6 +4328,17 @@
       "verified": false
     },
     {
+      "address": "0x0058D947",
+      "address_int": 5822791,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 53,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "VisualControlsClass::Process(void)",
+      "verified": false
+    },
+    {
       "address": "0x0058F743",
       "address_int": 5830467,
       "file": "src/no_vortex_files.asm",
@@ -4020,6 +4350,50 @@
       "verified": false
     },
     {
+      "address": "0x00590672",
+      "address_int": 5834354,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 54,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "MPGSettings::Dialog(void)",
+      "verified": false
+    },
+    {
+      "address": "0x00594291",
+      "address_int": 5849745,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 55,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "WOL_Chat_Dialog(WolapiObject *)",
+      "verified": false
+    },
+    {
+      "address": "0x0059EC16",
+      "address_int": 5893142,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 56,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "Westwood Online Login",
+      "verified": false
+    },
+    {
+      "address": "0x005A4F99",
+      "address_int": 5918617,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 57,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "WOL_GameSetupDialog::Show(void)",
+      "verified": false
+    },
+    {
       "address": "0x005A877E",
       "address_int": 5932926,
       "file": "src/gethostbyname_crash_fix.asm",
@@ -4028,6 +4402,28 @@
       "length": 12,
       "expected_bytes": null,
       "description": "handle cases where gethostbyname returns NULL",
+      "verified": false
+    },
+    {
+      "address": "0x005A9DC1",
+      "address_int": 5938625,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 58,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "WOL_Options_Dialog(WolapiObject *,int)",
+      "verified": false
+    },
+    {
+      "address": "0x005AB1C6",
+      "address_int": 5943750,
+      "file": "src/limit_cpu_usage.asm",
+      "line": 59,
+      "type": "sleephack",
+      "length": 5,
+      "expected_bytes": null,
+      "description": "WOL_Download_Dialog(IDownload *,RADownloadEventSink *,char *)",
       "verified": false
     },
     {

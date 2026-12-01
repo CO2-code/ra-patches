@@ -42,9 +42,9 @@ ra-patches/
 ├── res/                 # Resources (icons, manifests, RC scripts)
 ├── tools/replay/        # Replay-specific tooling and documentation
 │   ├── build_test_binary.py   # Additive builder for the package ra95.dat
-│   ├── audit_hooks.py         # Manual hook-address audit tool
-│   ├── addresses.json         # Address manifest: all known patch locations
-│   ├── test_audit_hooks.py    # Tests for the audit tool (synthetic PE, no game binary needed)
+│   ├── audit_hooks.py         # Manual hook-address audit tool (binary audit + --check-manifest)
+│   ├── addresses.json         # Address manifest: every hack/@HACK/FILE_HOOK/sleephack hook
+│   ├── test_audit_hooks.py    # Offline tests for the audit tool and builder verification (synthetic data only)
 │   ├── test_native_replay.py  # Format unit tests (stdlib only)
 │   ├── native_replay.py       # RA1N container inspector
 │   ├── native_smoke_test.py   # Real-game smoke test (needs ra95.dat + RA1 install)
@@ -143,8 +143,12 @@ tool reads these descriptors at link time and applies them to the input binary.
 ### Critical rules
 
 1. **Never change a hook address without updating the address manifest.**
-   Every address in every `.asm` file is recorded in `tools/replay/addresses.json`.
-   Changing an address without updating the manifest breaks the audit tool.
+   Every `hack`, `@HACK`, `FILE_HOOK` and `sleephack` hook in the top-level
+   `src/*.asm` and `tools/replay/*.asm` files is recorded in
+   `tools/replay/addresses.json` (the direct `@LJMP`/`@CALL`/`@CLEAR`/`@PATCH`/
+   `@SET`/`@REPLACE`/`@CALLC` macros are not; see "Address manifest" below).
+   Changing or adding such a hook without updating the manifest makes
+   `python3 tools/replay/audit_hooks.py --check-manifest` fail.
 
 2. **Every `@HACK`/`hack`/`@PATCH` address is a fixed retail offset.**
    These addresses are valid only for the supported `ra95.dat` build. A different
@@ -165,16 +169,59 @@ tool reads these descriptors at link time and applies them to the input binary.
 
 ### Address manifest
 
-`tools/replay/addresses.json` is the authoritative inventory of all known patch
-locations. It records, for each hook: virtual address, source file, source line,
-macro type, patch length, expected original bytes (where known), and a short
-description.
+`tools/replay/addresses.json` is the inventory of the hook addresses the audit
+tool checks. It records, for each hook: virtual address (`address`,
+`address_int`), source file, source line, macro type, patch length,
+`expected_bytes` (the original bytes, where known) and a short description.
 
-Currently, 5 of 390 hooks have expected original bytes recorded (the Oil Pump
-hooks). The remaining 380 hooks need their expected bytes verified manually
-against the supported binary. The manifest completeness checker confirms that
-every source-file patch declaration is present in the manifest and vice versa,
-but it does NOT verify that all expected bytes have been filled in.
+**What it covers.** One entry per `hack`, `@HACK`, `FILE_HOOK` or `sleephack`
+declaration at a literal address in the top-level `src/*.asm` and
+`tools/replay/*.asm` files (426 hooks). Sub-directories such as `src/todo/` are
+not scanned. `FILE_HOOK` (`src/replay-native-hooks.asm`) and `sleephack`
+(`src/limit_cpu_usage.asm`) are wrapper macros around `hack`/`@HACK`.
+
+**What it does not cover.** The direct low-level macros (`@PATCH`, `@SET`,
+`@CLEAR`, `@LJMP`, `@CALL`, `@REPLACE`, `@CALLC`) are not recorded and are not
+checked for completeness; `--check-manifest` reports how many such
+declarations it saw so the gap stays visible.
+
+**Expected bytes.** Currently, 5 of 426 hooks have expected original bytes
+recorded (the Oil Pump hooks). The remaining 421 hooks need their expected bytes
+verified manually against the supported binary. Completeness validation (below)
+checks which hooks are listed; it does NOT check or fill in expected bytes.
+
+### Manifest completeness: `--check-manifest`
+
+```
+python3 tools/replay/audit_hooks.py --check-manifest
+```
+
+This needs no binary and no build tools. It reads the manifest and the `.asm`
+sources and reports every problem it finds:
+
+- **Missing entries:** a hook declared in source with no manifest entry for its
+  `(file, address)`.
+- **Unexpected entries:** a manifest entry with no matching declaration in
+  source (a stale or mistyped entry, or a hook that moved or was removed).
+- **Duplicate entries:** two manifest entries with the same `(file, address)`,
+  or one source file declaring the same address twice.
+- **Invalid metadata:** `address`/`address_int` disagreement, malformed or
+  too-short `expected_bytes`, bad `length`/`line`, or a
+  `supported_binary_sha256` that differs from `SHIPPED_SHA256` in
+  `build_test_binary.py`.
+- **Conflicting ranges:** overlapping patch ranges, apart from the documented
+  cross-configuration cases below.
+
+Anything the scanner cannot interpret is an error, never a silent skip: a hook
+declaration whose address is not a `0x` literal, and a new macro that wraps
+`hack`/`@HACK` without being registered in `HOOK_MACROS` in `audit_hooks.py`.
+
+Exit code 0 means the manifest is complete and valid; 1 means at least one
+problem was printed; 2 means bad usage. Each message names the file and line
+and what to do, for example `MISSING from manifest: src/x.asm:20 declares @HACK
+0x005291EA, but the manifest has no entry for (src/x.asm, 0x005291EA). Add an
+entry to the manifest.` For testing it also accepts `--manifest PATH` and
+`--source-root DIR`.
 
 ### Manual audit tool
 
@@ -185,31 +232,67 @@ python3 tools/replay/audit_hooks.py path/to/ra95.dat
 ```
 
 It:
-1. Validates manifest metadata (address/address_int agreement, expected-byte
-   hex validity, SHA-256 agreement with build_test_binary.py).
+1. Validates the manifest (metadata and duplicate entries, including SHA-256
+   agreement with `build_test_binary.py`) and refuses to continue if invalid.
 2. Verifies the input binary SHA-256 matches the supported retail build.
 3. Parses PE sections and maps virtual addresses to file offsets.
 4. Checks expected original bytes at each manifest address (where known),
-   comparing the FULL expected signature — not truncated to patch length.
-5. Detects overlapping patch ranges among all hooks with known length.
-6. Reports intentional cross-configuration duplicates (e.g. spectator.asm vs
-   replay-spectator.asm) separately from real overlaps.
+   comparing the FULL expected signature, not truncated to patch length.
+5. Detects overlapping patch ranges among all hooks with known length; a real
+   overlap fails the audit even if every byte matches.
+6. Lists the documented cross-configuration overlaps separately from real ones.
 7. Prints a readable report with per-hook verification status.
 
 Exit code 0 = all auditable hooks verified. Exit code 1 = any failure.
 
-To check manifest completeness against source files (no binary needed):
-```
-python3 tools/replay/audit_hooks.py --check-manifest
-```
+### Expected-byte signatures
+
+`expected_bytes` is the original byte signature at the hook address, as hex. It
+is a signature of the retail code, not a copy of the patch, so it may be longer
+than the patch `length` (for example a whole instruction when only its first
+bytes are overwritten); it must never be shorter. Both consumers compare the
+whole signature:
+
+- `audit_hooks.py ra95.dat` reads `len(signature)` bytes from the binary.
+- `build_test_binary.py` checks it in `apply_patch_descriptors()` against the
+  immutable input bytes captured before any patch is applied, never against
+  the partially patched image. An earlier patch that happens to touch a later
+  hook's signature therefore can neither cause a false failure nor mask a
+  wrong signature.
+
+### Cross-configuration exceptions
+
+Some source files implement the same hooks for build configurations that are
+never assembled together, so their hooks share addresses on purpose. The audit
+treats two overlapping hooks as legitimate only when they come from one of the
+pairs in `CROSS_CONFIG_FILES` (in `audit_hooks.py`), start at the same address,
+and have the same length:
+
+| Pair | Why they are mutually exclusive |
+|------|---------------------------------|
+| `src/spectator.asm` / `tools/replay/replay-spectator.asm` | `spectator.asm` is a Makefile object; `replay-spectator.asm` is compiled only by `build_test_binary.py`, which never compiles `spectator.asm` |
+| `src/replay-native-hooks.asm` / `tools/replay/trace.asm` | `trace.asm` wraps its hook in `%ifndef REPLAY_NATIVE` |
+
+The real manifest has 12 such overlaps. One is an intentional exception to the
+same-length rule, listed in `CROSS_CONFIG_LENGTH_EXCEPTIONS`:
+
+- `0x0053DFD7`: `spectator.asm` uses `@HACK` (5 bytes) and `replay-spectator.asm`
+  uses `hack(0x0053DFD7, 0x0053DFDD)` (6 bytes). The exception is pinned to
+  those exact lengths, so changing either hook makes the audit fail until the
+  change is reviewed.
+
+Every other overlap is a genuine conflict and fails the audit: an overlap
+between two files not listed as a pair, within a single file, or between a pair
+at different start addresses. To add an exception, extend `CROSS_CONFIG_FILES`
+or `CROSS_CONFIG_LENGTH_EXCEPTIONS`, state the reason, and add a test.
 
 ### Build-time validation
 
 `tools/replay/build_test_binary.py` validates every patch descriptor from the
-`.patch` section against the address manifest. If any manifest-recorded hook's
-original bytes do not match (full signature comparison), the build fails
-with a clear error. The Oil Pump checks remain intact as part of this
-manifest-driven validation.
+`.patch` section against the address manifest: the address must have a manifest
+entry, and if the manifest records expected bytes for it, the original bytes
+must match (full signature comparison, against the immutable input as described
+above). Otherwise the build fails with a clear error.
 
 ### Adding expected bytes for a new hook
 
@@ -240,20 +323,32 @@ manifest-driven validation.
 | Test | Command | What it covers |
 |------|---------|----------------|
 | Format unit tests | `python3 tools/replay/test_native_replay.py` | RA1N v2/v3 container parsing |
-| Audit tool tests | `python3 tools/replay/test_audit_hooks.py` | PE parsing, VA mapping, byte comparison, overlap detection, manifest metadata validation, manifest completeness (synthetic PE) |
+| Audit tool tests | `python3 tools/replay/test_audit_hooks.py` | PE parsing, VA mapping, byte comparison, overlap and cross-configuration handling, manifest metadata/completeness/duplicate validation, the `--check-manifest` CLI (exit codes), and the builder's signature verification against immutable original bytes. Uses synthetic PE images and temporary source trees only |
+| Manifest check | `python3 tools/replay/audit_hooks.py --check-manifest` | Manifest vs. the `.asm` sources: completeness, duplicates, metadata, conflicting ranges. No binary needed |
+
+Run both from the repository root with plain Python 3 (standard library only;
+no NASM, MinGW, `ra95.dat` or RA1 install is used or needed):
+
+```
+python3 tools/replay/test_audit_hooks.py
+python3 tools/replay/audit_hooks.py --check-manifest
+```
+
+`test_audit_hooks.py` also runs under `python3 -m unittest discover -s tools/replay -p "test_audit_hooks.py"`.
+It includes a check that the hook counts quoted in this file match the manifest,
+so update this document when hooks are added or expected bytes are recorded.
 
 ### Tests that require the game binary
 
 | Test | Command | Requirements |
 |------|---------|--------------|
 | Manual address audit | `python3 tools/replay/audit_hooks.py ra95.dat` | Supported `ra95.dat` |
-| Manifest completeness check | `python3 tools/replay/audit_hooks.py --check-manifest` | None (source-only) |
 | Unicorn hook tests | `python3 tools/replay/test_hooks.py ra95-replay.dat` | `unicorn` Python module + built `ra95-replay.dat` |
 | Native smoke test | `python3 tools/replay/native_smoke_test.py …` | `ra95.dat` + isolated RA1 install |
 
 ### What is NOT tested (requires the pristine retail binary and/or Windows RA1 install)
 
-- Full address audit with expected-byte verification (only 5 of 390 hooks have expected bytes recorded)
+- Full address audit with expected-byte verification (only 5 of 426 hooks have expected bytes recorded)
 - Real-game recording/playback without a Windows RA1 installation
 - NASM/MinGW cross-compilation on Linux (toolchain not available in all environments)
 - The full legacy Makefile build (untested on this branch)
@@ -297,7 +392,9 @@ manifest-driven validation.
   descriptors into the `.patch` section. The build tool reads those descriptors,
   not the `.asm` source, to determine what to patch. If you change a macro, you
   change what gets emitted.
-- **Audit coverage is partial.** Only 5 of 385 hooks currently have expected
+- **Audit coverage is partial.** Only 5 of 426 hooks currently have expected
   original bytes recorded. The audit tool verifies those 5 hooks and checks all
   hooks for overlaps, but it cannot verify byte-level correctness for the
-  remaining 380 until their expected bytes are recorded in the manifest.
+  remaining 421 hooks until their expected bytes are recorded in the manifest.
+  The 36 hooks added to the manifest when completeness validation was restored
+  have no recorded bytes either (`expected_bytes: null`, `verified: false`).

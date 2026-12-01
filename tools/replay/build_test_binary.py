@@ -120,6 +120,81 @@ class PE:
         return self.append_section(b".replay", code, 0xE0000020 if writable else 0x60000020)
 
 
+def apply_patch_descriptors(image, original, patches, manifest_expected, manifest_addresses):
+    """Apply the linked `.patch` descriptors to `image` and return the audit records.
+
+    `original` is the immutable input file content (`bytes`), captured before
+    any modification. All verification (the before-bytes recorded in the audit
+    and the manifest's expected-byte signatures) reads ONLY from `original`;
+    `image.data` is only ever written to, so earlier patches can never leak
+    into a later check. `manifest_expected` maps address -> expected original
+    bytes (the full signature, which may be longer than the patch) and
+    `manifest_addresses` is the set of every address in the address manifest.
+    """
+    if type(original) is not bytes:
+        raise TypeError("original must be immutable bytes captured before patching")
+    if image.data != original:
+        raise ValueError("image must be the unmodified original when patching starts")
+
+    audit = []
+    used = set()
+    cursor = 0
+    while cursor < len(patches):
+        if len(patches) - cursor < 8:
+            raise ValueError("Truncated patch descriptor")
+        address, length = struct.unpack_from("<II", patches, cursor)
+        cursor += 8
+        if address == 0 and length == 0 and not any(patches[cursor:]):
+            break  # PE linker section-end padding
+        if length == 0:
+            continue  # hack(start, start + 5) emits an empty @CLEAR record
+        if cursor + length > len(patches):
+            raise ValueError(f"Invalid patch descriptor at {cursor - 8:#x}: "
+                             f"{address:#x}, {length}; section length {len(patches)}")
+        # Reject patch descriptors whose address has no corresponding entry
+        # in the address manifest. The additive builder only compiles a subset
+        # of the repository's ASM files, but every emitted descriptor must have
+        # a manifest entry so we can validate original bytes.
+        if address not in manifest_addresses:
+            raise ValueError(
+                f"Patch descriptor at {address:#x} has no manifest entry; run "
+                f"`python3 tools/replay/audit_hooks.py --check-manifest` to check "
+                f"manifest completeness, or add the address to addresses.json"
+            )
+        replacement = patches[cursor:cursor + length]
+        cursor += length
+        span = set(range(address, address + length))
+        if span & used:
+            raise ValueError(f"Overlapping patches at {address:#x}")
+        used.update(span)
+        offset = image.offset(address, length)
+        before = original[offset:offset + length]
+        # Validate original bytes against the manifest (covers hooks whose
+        # expected bytes have been recorded). Compare the FULL expected
+        # signature, not just the patch overwrite length. The signature may be
+        # longer than the patch length (e.g. a multi-byte instruction where only
+        # the first few bytes are overwritten).
+        expected = manifest_expected.get(address)
+        if expected is not None:
+            sig_len = len(expected)
+            try:
+                sig_offset = image.offset(address, sig_len)
+            except ValueError:
+                raise ValueError(
+                    f"Unexpected bytes at {address:#x} (manifest hook): "
+                    f"expected signature ({sig_len} bytes) extends beyond section"
+                )
+            before_sig = original[sig_offset:sig_offset + sig_len]
+            if before_sig != expected:
+                raise ValueError(
+                    f"Unexpected bytes at {address:#x} (manifest hook): "
+                    f"expected {expected.hex()}, got {before_sig.hex()}"
+                )
+        image.data[offset:offset + length] = replacement
+        audit.append(dict(address=hex(address), before=before.hex(), after=replacement.hex()))
+    return audit
+
+
 def build(source, output, trace=False, native=True):
     source, output = Path(source).resolve(), Path(output).resolve()
     if source == output:
@@ -193,90 +268,10 @@ def build(source, output, trace=False, native=True):
         patches = linked_image.section_data(b".patch")
         writable = linked_image.section_data(b".rstate")
         writable_address = next(linked_image.base + s[2] for s in linked_image.sections if s[0] == b".rstate")
-    # Load expected original bytes from the address manifest for all hooks
-    # that have them recorded. OIL_PUMP_RETAIL_BYTES is kept as the primary
-    # source for those five hooks and is also reflected in the manifest.
-    manifest_expected = load_manifest_expected_bytes()
-
-    # Save original bytes at manifest addresses before patching
-    # so we can compare against immutable input, not modified image data.
-    manifest_addresses = load_manifest_addresses()
-    original_bytes = {}
-    for addr in manifest_addresses:
-        try:
-            orig_len = None
-            # Find the patch length for this address from the manifest
-            for hook in manifest.get("hooks", []):
-                if hook["address_int"] == addr:
-                    orig_len = hook.get("length")
-                    break
-            if orig_len is not None:
-                orig_bytes = bytes(image.data[image.offset(addr, orig_len):image.offset(addr, orig_len) + orig_len])
-                original_bytes[addr] = orig_bytes
-        except ValueError:
-            pass
-
-    audit = []
-    used = set()
-    cursor = 0
-    while cursor < len(patches):
-        if len(patches) - cursor < 8:
-            raise ValueError("Truncated patch descriptor")
-        address, length = struct.unpack_from("<II", patches, cursor)
-        cursor += 8
-        if address == 0 and length == 0 and not any(patches[cursor:]):
-            break  # PE linker section-end padding
-        if length == 0:
-            continue  # hack(start, start + 5) emits an empty @CLEAR record
-        if cursor + length > len(patches):
-            raise ValueError(f"Invalid patch descriptor at {cursor - 8:#x}: "
-                             f"{address:#x}, {length}; section length {len(patches)}")
-        # Reject patch descriptors whose address has no corresponding entry
-        # in the address manifest. The additive builder only compiles a subset
-        # of the repository's ASM files, but every emitted descriptor must have
-        # a manifest entry so we can validate original bytes.
-        manifest_addresses = load_manifest_addresses()
-        if address not in manifest_addresses:
-            raise ValueError(
-                f"Patch descriptor at {address:#x} has no manifest entry; "
-                f"add build_test_binary.py's --check-manifest to validate "
-                f"manifest completeness, or add the address to addresses.json"
-            )
-        replacement = patches[cursor:cursor + length]
-        cursor += length
-        span = set(range(address, address + length))
-        if span & used:
-            raise ValueError(f"Overlapping patches at {address:#x}")
-        used.update(span)
-        offset = image.offset(address, length)
-        # Use saved original bytes if available, otherwise read from image.data
-        if address in original_bytes:
-            before = original_bytes[address]
-        else:
-            before = bytes(image.data[offset:offset + length])
-        # Validate original bytes against the manifest (covers hooks whose
-        # expected bytes have been recorded). Compare the FULL expected
-        # signature, not just the patch overwrite length. The signature may be
-        # longer than the patch length (e.g. a multi-byte instruction where only
-        # the first few bytes are overwritten).
-        expected = manifest_expected.get(address)
-        if expected is not None:
-            sig_len = len(expected)
-            try:
-                sig_offset = image.offset(address, sig_len)
-            except ValueError:
-                raise ValueError(
-                    f"Unexpected bytes at {address:#x} (manifest hook): "
-                    f"expected signature ({sig_len} bytes) extends beyond section"
-                )
-            before_sig = bytes(image.data[sig_offset:sig_offset + sig_len])
-            if before_sig != expected:
-                raise ValueError(
-                    f"Unexpected bytes at {address:#x} (manifest hook): "
-                    f"expected {expected.hex()}, got {before_sig.hex()}"
-                )
-        image.data[offset:offset + length] = replacement
-        audit.append(dict(address=hex(address), before=before.hex(), after=replacement.hex()))
+    # `data` is the immutable input captured before any modification; it is the
+    # only source the manifest's expected-byte signatures are checked against.
+    audit = apply_patch_descriptors(image, data, patches,
+                                    load_manifest_expected_bytes(), load_manifest_addresses())
     if image.append_code(payload) != payload_base:
         raise ValueError("Payload location changed")
     if image.append_section(b".rstate", writable, 0xC0000040) != writable_address:
