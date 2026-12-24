@@ -8,6 +8,12 @@ cglobal Replay_Load_Header
 
 gstring recording_filename, "ratest.rarec"
 
+%define Options 0x00668188
+%assign OPTIONS_SIZE 0xA8
+[section .bss]
+viewer_options: resb OPTIONS_SIZE
+__SECT__
+
 ; A replay keeps the recorded house's sidebar. Only attract/demo playback
 ; suppresses activation, matching CO2's Session.Attract source-level repair.
 ; Cameo clicks are handled separately below; outgoing viewer orders are also
@@ -214,6 +220,8 @@ Replay_Queue_Record:
 
 ; Native Session.Load appends Players. Release the spawner's old nodes first,
 ; retain the vector capacity, then load and seed playback from the header.
+; The header also holds the recorder's volume, scroll rate and hotkeys. Keep the
+; viewer's own, except GameSpeed (first field), which sets the replay pace.
 Replay_Load_Header:
     push eax
     call Replay_Validate_Header
@@ -232,8 +240,20 @@ Replay_Load_Header:
     jmp .release
 .load:
     mov dword [0x0068044A], 0
+    mov esi, Options
+    mov edi, viewer_options
+    mov ecx, OPTIONS_SIZE / 4
+    cld
+    rep movsd
     popad
     call 0x004F87C4
+    pushad
+    mov esi, viewer_options + 4
+    mov edi, Options + 4
+    mov ecx, OPTIONS_SIZE / 4 - 1
+    cld
+    rep movsd
+    popad
     push eax
     call 0x004F5EC4                 ; Init_Random AFTER restoring Seed
     pop eax

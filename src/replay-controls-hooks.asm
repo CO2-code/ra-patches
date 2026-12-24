@@ -4,6 +4,7 @@
 
 cextern NativeReplay_ModeValue
 cextern NativeReplay_IsAtEnd
+cextern pb_seeking
 cextern pb_restoring_snap
 cextern pb_saving_snap
 
@@ -201,6 +202,18 @@ hack 0x00538ED0, 0x00538ED7
     cmp dword [pb_restoring_snap], 0
     jne 0x00538EF5
     cmp byte [0x00668009], 0xFF
+    jmp hackend
+
+; 12. OptionsClass::Save_Settings: the volume is 0 while a seek runs. Do not store that.
+hack 0x005263A8, 0x005263AD
+    cmp dword [pb_seeking], 0
+    je .save
+    ret
+.save:
+    push ebp
+    mov ebp, esp
+    push ebx
+    push ecx
     jmp hackend
 
 

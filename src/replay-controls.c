@@ -14,6 +14,7 @@
 #define ADDR_MAP_SIDEBAR_FLAG   (ADDR_MOUSE_MAP + 0x15F6u)
 #define ADDR_GAME_ACTIVE        0x00669924u
 #define ADDR_OPTIONS_DIALOG     0x00680834u
+#define ADDR_OPTIONS            0x00668188u
 #define ADDR_OPTIONS_VOLUME     0x00668190u
 #define ADDR_FRAME_TIMER_DELAY  0x006807FDu
 #define ADDR_SCEN_RANDOM        0x006678E8u
@@ -32,6 +33,7 @@
 
 #define DOLIST_CAP              4096u
 #define EVENT_SIZE              20u
+#define OPTIONS_SIZE            0xA8u
 #define MAX_SNAPSHOTS           64
 #define SNAP_BASE_SLOT          900
 #define MIN_SNAP_INTERVAL       450u
@@ -859,6 +861,7 @@ static int restore_snapshot_slot(int slot_idx) {
     uint32_t saved_tactical;
     uint8_t saved_sidebar_bit;
     uint8_t cur_sidebar;
+    uint8_t viewer_options[OPTIONS_SIZE];
 
     if (slot_idx < 0 || slot_idx >= snapshot_count) return 0;
     snap = &snapshots[slot_idx];
@@ -869,12 +872,11 @@ static int restore_snapshot_slot(int slot_idx) {
     /* Load_Game rebuilds some frame timers from the live Frame. Rewind Frame first. */
     *(volatile uint32_t *)ADDR_FRAME = snap->frame;
     pb_restoring_snap = 1;
+    /* The keyframe holds old options too. Keep the viewer's, except GameSpeed (first field). */
+    nr_memcpy(viewer_options, (const void *)ADDR_OPTIONS, OPTIONS_SIZE);
     pb_watcom_load_game(SNAP_BASE_SLOT + slot_idx);
+    nr_memcpy((void *)(ADDR_OPTIONS + 4u), viewer_options + 4, OPTIONS_SIZE - 4u);
     pb_restoring_snap = 0;
-
-    if (pb_audio_muted) {
-        *(volatile uint16_t *)ADDR_OPTIONS_VOLUME = 0;
-    }
 
     *(volatile uint32_t *)ADDR_FRAME        = snap->frame;
     *(volatile uint32_t *)ADDR_CRYPT_RANDOM = snap->crypt_random;
