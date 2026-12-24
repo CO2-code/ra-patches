@@ -977,7 +977,6 @@ static void trigger_action(int act) {
             break;
         case PB_ACT_PLAY_PAUSE:
             if (pb_at_end) {
-                pb_paused = 0;
                 start_seek_to(0);
                 pb_was_paused_before_seek = 0;
             } else if (pb_seeking) {
@@ -1010,13 +1009,26 @@ static void trigger_action(int act) {
 }
 
 /* ---- Engine Lifecycle Hooks ---- */
-void pb_on_main_loop_top(void) {
+/* Returns: 0 = run this frame; 1 = leave Main_Loop without simulating a frame */
+int pb_on_main_loop_top(void) {
     uint32_t frame;
-    if (NativeReplay_ModeValue != 2) return;
-    if (*(volatile uint32_t *)ADDR_GAME_ACTIVE == 0) return;
+    if (NativeReplay_ModeValue != 2) return 0;
+    if (*(volatile uint32_t *)ADDR_GAME_ACTIVE == 0) return 0;
+
+    /* Network sessions keep calling Main_Loop from inside an open dialog. */
+    if (*(volatile uint8_t *)ADDR_OPTIONS_DIALOG != 0) {
+        pb_watcom_keyboard_check();
+        return 1;
+    }
+
+    /* Nothing is recorded past the end, so do not run a frame there. Stay in the pause
+       loop after a dialog closes, and load a requested keyframe before anything else. */
+    if (pb_at_end || pb_pending_restore_slot >= 0) {
+        pb_on_sync_delay_end();
+        return 1;
+    }
 
     frame = *(volatile uint32_t *)ADDR_FRAME;
-    if (pb_pending_restore_slot >= 0) return;
 
     if (!pb_at_end) {
         if (snapshot_count == 0 && frame == 0) {
@@ -1028,6 +1040,7 @@ void pb_on_main_loop_top(void) {
             }
         }
     }
+    return 0;
 }
 
 /* Returns: 0 = normal frame timer path; 1 = skip RenderMainLoop cleanly during fast seek */

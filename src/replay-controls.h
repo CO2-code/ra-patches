@@ -10,7 +10,7 @@ extern int pb_saving_snap;
 
 void ReplayControls_OnInit(void);
 void ReplayControls_OnClose(void);
-void pb_on_main_loop_top(void);
+int  pb_on_main_loop_top(void);
 int  pb_on_main_loop_timer(void);
 int  pb_on_sync_delay_end(void);
 void pb_on_pre_render(void);
