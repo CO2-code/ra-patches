@@ -178,6 +178,17 @@ hack 0x00538704, 0x0053870E
     lea eax, [ebp-0x104]
     jmp hackend
 
+; 9b. Load_Game: do not let Post_Load_Game re-roll ore when restoring keyframe snapshots.
+; Post_Load_Game(0) calls Map.Overpass, which gives every ore cell a new random look
+; and recomputes its density. Westwood skips this for network loads; do the same here.
+hack 0x0053875A, 0x0053875F
+    cmp dword [pb_restoring_snap], 0
+    je .post_load
+    mov eax, 1
+.post_load:
+    call 0x0053AA5C
+    jmp hackend
+
 ; 10. Load_Game: skip BlackPalette fade when restoring keyframe snapshots
 hack 0x00538D56, 0x00538D5B
     cmp dword [pb_restoring_snap], 0

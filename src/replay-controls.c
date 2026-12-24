@@ -866,6 +866,8 @@ static int restore_snapshot_slot(int slot_idx) {
     saved_tactical = *(volatile uint32_t *)ADDR_MAP_TACTICAL_COORD;
     saved_sidebar_bit = (*(volatile uint8_t *)ADDR_MAP_SIDEBAR_FLAG) & 1;
 
+    /* Load_Game rebuilds some frame timers from the live Frame. Rewind Frame first. */
+    *(volatile uint32_t *)ADDR_FRAME = snap->frame;
     pb_restoring_snap = 1;
     pb_watcom_load_game(SNAP_BASE_SLOT + slot_idx);
     pb_restoring_snap = 0;
