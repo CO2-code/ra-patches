@@ -918,10 +918,12 @@ static void start_seek_to(int target_frame) {
     if (target_frame > total) target_frame = total;
     if (cur > total) cur = total;
 
-    if (target_frame == cur && !pb_at_end) return;
+    if (target_frame == cur && !pb_at_end && !pb_seeking) return;
 
-    if (target_frame > cur && !pb_at_end) {
-        pb_was_paused_before_seek = pb_paused;
+    /* A new request during a seek changes the target. Keep the first pause state. */
+    if (!pb_seeking) pb_was_paused_before_seek = pb_paused;
+
+    if (target_frame > cur && !pb_at_end && pb_pending_restore_slot < 0) {
         pb_seek_target = target_frame;
         pb_seeking = 1;
         pb_paused = 0;
@@ -939,7 +941,6 @@ static void start_seek_to(int target_frame) {
         else break;
     }
 
-    pb_was_paused_before_seek = pb_paused;
     pb_seek_target = target_frame;
     pb_pending_restore_slot = best;
     pb_seeking = 1;
@@ -955,6 +956,9 @@ static void trigger_action(int act) {
     uint32_t cur = get_clamped_display_frame(total);
     uint32_t fps = NativeReplay_GetFps();
     int jump = (int)(15u * fps);
+
+    /* Relative jumps add up from the pending target, not from the catch-up frame. */
+    if (pb_seeking && pb_seek_target >= 0) cur = (uint32_t)pb_seek_target;
 
     switch (act) {
         case PB_ACT_JUMP_START:
@@ -974,6 +978,8 @@ static void trigger_action(int act) {
                 pb_paused = 0;
                 start_seek_to(0);
                 pb_was_paused_before_seek = 0;
+            } else if (pb_seeking) {
+                pb_was_paused_before_seek = !pb_was_paused_before_seek;
             } else {
                 pb_paused = !pb_paused;
                 pb_step_frames = 0;
