@@ -79,6 +79,15 @@ hack 0x0052BDEC, 0x0052BDF1
     push ecx
     jmp hackend
 
+; Queue_Playback polls the keyboard on every frame for Westwood's demo mode. It
+; eats any key it finds, and Escape there clears GameActive, which closes the
+; viewer instead of opening Options. Only attract playback wants that.
+hack 0x0052BE01, 0x0052BE06
+    test byte [recording_mode], 4
+    jz 0x0052BE35
+    call 0x005B7F30
+    jmp hackend
+
 ; Reject corrupt lengths before reading or silently dropping a full queue.
 hack 0x0052BF3A, 0x0052BF3F
     mov edx, [ebp-0x1C]
