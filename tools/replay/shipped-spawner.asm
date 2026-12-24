@@ -20,6 +20,8 @@ cextern NativeReplay_ModeValue
 @CALL 0x006F3CAC, Replay_Start_Scenario
 @CALL 0x006F3CCF, Replay_Create_Connections
 @LJMP 0x006F387C, Replay_Open_Failed
+@LJMP 0x006EEF50, Replay_Quick_Save ; src/quick_save.asm
+@LJMP 0x006EEF90, Replay_Quick_Load
 
 [section .text]
 %ifdef REPLAY_NATIVE
@@ -74,6 +76,21 @@ Replay_Create_Connections:
     ret
 .live:
     jmp 0x0054A4F8
+
+; Quick Save would replace the viewer's real save. Quick Load would load a match
+; that has nothing to do with the replay.
+Replay_Quick_Save:
+    test byte [0x00680151], 2
+    jnz Replay_Quick_Ignored
+    cmp byte [0x0067F2B4], 0
+    jmp 0x006EEF57
+Replay_Quick_Load:
+    test byte [0x00680151], 2
+    jnz Replay_Quick_Ignored
+    cmp byte [0x0067F2B4], 0
+    jmp 0x006EEF97
+Replay_Quick_Ignored:
+    ret
 
 Replay_Open_Failed:
     mov byte [0x00680151], 0
