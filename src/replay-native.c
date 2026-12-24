@@ -470,10 +470,16 @@ unsigned NativeReplay_GetTotalFrames(void) {
     return U32(state->header + 1052);
 }
 
+/* Nominal match rate. The header keeps GameSpeed as 60 Hz ticks per frame; 0 is
+   "as fast as possible" and counts as 60 FPS. DesiredFrameRate is not usable here:
+   it stays 0 in skirmish and changes during a network match. */
 unsigned NativeReplay_GetFps(void) {
-    unsigned desired = *(unsigned *)0x67f32d;
-    if(desired >= 1 && desired <= 60) return desired;
-    return 15u;
+    unsigned ticks;
+    if(!state) return 60u;
+    ticks = U32(state->header + 1040);
+    if(ticks < 1) ticks = 1;
+    if(ticks > 6) ticks = 6;
+    return 60u / ticks;
 }
 
 void NativeReplay_GetCursors(unsigned *event_pos, unsigned *check_pos, unsigned *last_frame) {

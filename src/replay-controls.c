@@ -1041,6 +1041,8 @@ int pb_on_main_loop_timer(void) {
     }
 
     base_delay = *(volatile uint32_t *)ADDR_FRAME_TIMER_DELAY;
+    /* "Maximum" speed matches have no delay to scale. Give slow motion one tick. */
+    if (base_delay == 0 && pb_speed_idx < 2) base_delay = 1;
     if (pb_speed_idx != 2 && base_delay > 0) {
         uint32_t num_q8 = ((base_delay << 8) * 256u) / (uint32_t)speed_q8[pb_speed_idx] + pb_tick_rem_q8;
         uint32_t scaled = num_q8 >> 8;
