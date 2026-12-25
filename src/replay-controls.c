@@ -54,6 +54,10 @@ enum {
 
 extern int NativeReplay_ModeValue;
 
+/* src/auto-resign-func.c: when to blow up the army of a player who left. Not part of a
+   saved game, so keyframes have to carry it. */
+extern uint32_t HouseDestructFrames[20];
+
 /* ASM Watcom/cdecl shims in replay-controls-hooks.asm */
 void pb_watcom_call_back(void);
 void pb_watcom_keyboard_check(void);
@@ -116,6 +120,7 @@ typedef struct {
     uint32_t crypt_random;
     uint32_t scen_random;
     uint32_t mp_house_frames[7];
+    uint32_t destruct_frames[20];
     uint32_t do_count;
     uint32_t do_head;
     uint32_t do_tail;
@@ -823,6 +828,7 @@ static void capture_snapshot_here(uint32_t frame) {
     snap->crypt_random = *(volatile uint32_t *)ADDR_CRYPT_RANDOM;
     snap->scen_random  = *(volatile uint32_t *)ADDR_SCEN_RANDOM;
     nr_memcpy(snap->mp_house_frames, (const void *)ADDR_MP_HOUSE_FRAMES, sizeof(snap->mp_house_frames));
+    nr_memcpy(snap->destruct_frames, HouseDestructFrames, sizeof(snap->destruct_frames));
 
     do_count = *(volatile uint32_t *)ADDR_DOLIST_COUNT;
     do_head  = *(volatile uint32_t *)ADDR_DOLIST_HEAD;
@@ -882,6 +888,7 @@ static int restore_snapshot_slot(int slot_idx) {
     *(volatile uint32_t *)ADDR_CRYPT_RANDOM = snap->crypt_random;
     *(volatile uint32_t *)ADDR_SCEN_RANDOM  = snap->scen_random;
     nr_memcpy((void *)ADDR_MP_HOUSE_FRAMES, snap->mp_house_frames, sizeof(snap->mp_house_frames));
+    nr_memcpy(HouseDestructFrames, snap->destruct_frames, sizeof(snap->destruct_frames));
 
     *(volatile uint32_t *)ADDR_OUTLIST_COUNT = 0;
     *(volatile uint32_t *)ADDR_OUTLIST_HEAD  = 0;

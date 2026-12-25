@@ -162,6 +162,7 @@ def build(source, output, trace=False, native=True):
         _OutgoingMessageAllowed = 0x6eec60;
         IncomingMessageAllowed = 0x6eece0;
         _IncomingMessageAllowed = 0x6eece0;
+        _HouseDestructFrames = 0x704360;
         """, encoding="ascii")
         linked = work / "linked.exe"
         subprocess.run(["ld", "-m", "i386pe", "--image-base=0x400000",

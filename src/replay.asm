@@ -9,6 +9,7 @@ cglobal Replay_Load_Header
 gstring recording_filename, "ratest.rarec"
 
 %define Options 0x00668188
+%define DROP_MARK "DROP"
 %assign OPTIONS_SIZE 0xA8
 [section .bss]
 viewer_options: resb OPTIONS_SIZE
@@ -147,12 +148,44 @@ hack 0x0052BABA, 0x0052BAC1
     jmp hackend
 .network:
     pushad
+    mov ecx, [ebp-0x1C]          ; DoList index of this event
+    add ecx, [0x0066B06C]
+    and ecx, 4095
+    imul ecx, 20
+    xor edx, edx                 ; normal departure
+    cmp dword [ecx+0x0066B074+5], DROP_MARK
+    sete dl                      ; 1 = connection lost, written by Replay_Queue_Record
     mov eax, [ebp-0x24]
     mov eax, [eax+1]              ; HouseClass::ID
-    xor edx, edx                 ; normal departure, not connection loss
     call 0x00506624               ; Destroy_Connection (including package patches)
     popad
     jmp 0x0052BB02
+
+; A player who loses connection sends no EXIT event. The live game calls
+; Destroy_Connection(house, 1), which schedules the destruction of their army.
+; Remember the house here. Replay_Queue_Record runs later in the same frame and
+; stores an EXIT event with DROP_MARK as its data, for the handler above.
+sint dropped_houses, 0
+[section .data]
+drop_event:
+    db 16                         ; EXIT
+.frame_house: dd 0
+    dd DROP_MARK
+    times 11 db 0
+__SECT__
+
+hack 0x00506624, 0x00506629
+    cmp edx, 1
+    jne .not_dropped
+    test byte [recording_mode], 1
+    jz .not_dropped
+    bts dword [dropped_houses], eax
+.not_dropped:
+    push ebp
+    mov ebp, esp
+    push ebx
+    push ecx
+    jmp hackend
 
 ; Checked writes disable recording on disk failure without affecting the match.
 @LJMP 0x0052BD20, Replay_Queue_Record
@@ -177,12 +210,36 @@ Replay_Queue_Record:
     inc dword [esp]
     jmp .count
 .write_count:
+    mov ecx, [dropped_houses]
+.count_drops:
+    test ecx, ecx
+    jz .drops_counted
+    lea eax, [ecx-1]
+    and ecx, eax                  ; clear the lowest set bit
+    inc dword [esp]
+    jmp .count_drops
+.drops_counted:
     mov edx, esp
     mov eax, recording_file
     mov ebx, 4
     call 0x00462860
     cmp eax, 4
     jne .failed
+.write_drops:
+    bsf eax, [dropped_houses]
+    jz .drops_written
+    btr dword [dropped_houses], eax
+    shl eax, 26
+    or eax, [0x006680C4]
+    mov [drop_event.frame_house], eax
+    mov edx, drop_event
+    mov eax, recording_file
+    mov ebx, 20
+    call 0x00462860
+    cmp eax, 20
+    jne .failed
+    jmp .write_drops
+.drops_written:
     xor esi, esi
 .write_events:
     cmp esi, [0x0066B068]

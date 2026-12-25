@@ -22,6 +22,7 @@ cextern NativeReplay_ModeValue
 @LJMP 0x006F387C, Replay_Open_Failed
 @LJMP 0x006EEF50, Replay_Quick_Save ; src/quick_save.asm
 @LJMP 0x006EEF90, Replay_Quick_Load
+@LJMP 0x006F1C80, Replay_Connection_Lost ; src/auto_snapshot.asm
 
 [section .text]
 %ifdef REPLAY_NATIVE
@@ -91,6 +92,13 @@ Replay_Quick_Load:
     jmp 0x006EEF97
 Replay_Quick_Ignored:
     ret
+
+; No map snapshot file for a connection that was lost in the recorded match.
+Replay_Connection_Lost:
+    test byte [0x00680151], 2
+    jnz 0x006F1C90
+    cmp dword [0x0070147D], 0
+    jmp 0x006F1C87
 
 Replay_Open_Failed:
     mov byte [0x00680151], 0
