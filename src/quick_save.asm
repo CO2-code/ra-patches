@@ -2,6 +2,7 @@
 %include "macros/datatypes.inc"
 
 cextern SessionClass__Session
+cextern recording_mode
 extern Save_Game
 extern Load_Game
 extern Speak
@@ -11,6 +12,8 @@ extern Speak
 sstring QuickSaveName, "Quick Save"
 
 gfunction QuickSave
+    test byte[recording_mode], 2 ; Replay playback
+    jnz .out
     cmp byte[SessionClass__Session], 0 ; Single player
     jz .save
     cmp byte[SessionClass__Session], 5 ; Skirmish
@@ -34,6 +37,8 @@ gfunction QuickSave
 
     
 gfunction QuickLoad
+    test byte[recording_mode], 2 ; Replay playback
+    jnz .out
     cmp byte[SessionClass__Session], 0 ; Single player
     jz .load
     cmp byte[SessionClass__Session], 5 ; Skirmish

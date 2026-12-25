@@ -39,7 +39,10 @@ original-byte digest checked before writing `spawnmap.ini`.
 Native header length is `754 + 29*PlayerCount`. Session's fixed prefix is 53
 bytes, followed by player records and remaining native header fields. Event
 blocks contain a signed int32 count followed by count 20-byte EventClass objects.
-Skirmish writes frame zero twice. A check sample corresponds to each Queue_AI
+An EXIT event (type 16) whose data starts with ASCII `DROP` is not from the game's
+queue. The recorder adds it when a player loses connection, and playback passes
+"connection lost" to the departure handler. `Ip` values in the stored `spawn.ini`
+have every digit set to 0. Skirmish writes frame zero twice. A check sample corresponds to each Queue_AI
 entry, so repeated frame zero is intentional. Check count is the exact playback
 ending boundary; raw event streams have no standalone ending marker.
 

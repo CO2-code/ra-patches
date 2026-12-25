@@ -53,8 +53,9 @@ checks, including normal builds. Playback compares each sample and stops at the
 recorded end or first divergence. Multiplayer playback skips socket setup and
 live peer connections.
 
-Normal match shutdown finalizes compression, checksums, frame count and the clean
-completion flag. Failed writes disable recording without ending a live match.
+The match result (before the score screen) or a normal shutdown finalizes compression,
+checksums, frame count and the clean completion flag. Closing the window or a crash
+during the match still leaves an incomplete file. Failed writes disable recording without ending a live match.
 Interrupted files remain incomplete and are rejected for playback. They are not
 silently marked complete on the next launch. `replay-native.log` records startup,
 completion, sample counts, rejected files and the first state mismatch.
@@ -86,7 +87,9 @@ its Abort Mission button leaves the viewer immediately. Recorded commands
 reproduce game-speed changes. The RA1 replay bar provides pause/resume, speed adjustment, single-frame stepping
 while paused, 15-second rewind/advance, and jumps to the start/end. Hotkeys are
 Space (pause), `-`/`[` (slower), `=`/`]` (faster), `,` (rewind), `.` (advance or
-single-frame step), Home (start), End (end), and H (show/hide the bar). Seeking uses
+single-frame step), Home (start), End (end), and H (show/hide the bar). The viewer
+holds at the last frame, also when the match ended by win, loss, draw or exit.
+Quick Save and Quick Load do nothing. Seeking uses
 multiplayer-aware snapshots. YR observer/house switching, camera following and
 unit selection are not part of this port. The package INI hides unimplemented YR
 viewer controls; launch tags do not replace recorded simulation settings.

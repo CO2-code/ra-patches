@@ -206,6 +206,79 @@ class HookTests(unittest.TestCase):
             e.run(0x52BABA, 0x52BB02)
             self.assertEqual(arguments, [(12, 0)])
 
+    def test_lost_connection_is_recorded_and_replayed(self):
+        """A dropped player has no EXIT event of their own."""
+        for mode, reason, stored in ((1, 1, True), (1, 0, False), (0, 1, False)):
+            e = Engine()
+            e.uc.mem_write(0x680151, bytes([mode]))
+            e.uc.reg_write(UC_X86_REG_EAX, 14)
+            e.uc.reg_write(UC_X86_REG_EDX, reason)
+            e.run(0x506624, 0x506629)
+            e.uc.reg_write(UC_X86_REG_ESP, 0x810000)
+            e.run(0x52BD20, function=True)
+            dropped = struct.pack("<BI", 16, 42 | 14 << 26) + b"DROP" + bytes(11)
+            self.assertEqual(e.writes, [struct.pack("<i", 1), dropped] if stored else [bytes(4)])
+        e.writes.clear()
+
+        e = Engine()
+        e.uc.mem_write(0x680151, b"\x02")
+        e.uc.mem_write(0x67F2B4, b"\x04")
+        e.u32(0x66B06C, 4095)                 # event index 3 wraps to slot 2
+        e.u32(0x818000 - 0x1C, 3)
+        e.uc.mem_write(0x66B074 + 2 * 20, dropped)
+        e.u32(0x818000 - 0x24, 0x808000)
+        e.u32(0x808001, 14)
+        arguments = []
+        def leave(engine):
+            arguments.append((engine.uc.reg_read(UC_X86_REG_EAX), engine.uc.reg_read(UC_X86_REG_EDX)))
+            engine.ret()
+        e.stubs[0x506624] = leave
+        e.run(0x52BABA, 0x52BB02)
+        self.assertEqual(arguments, [(14, 1)])
+
+    def test_playback_does_not_poll_keys_like_demo_mode(self):
+        for mode, target in ((2, 0x52BE35), (6, 0x52BE06)):
+            e = Engine()
+            e.uc.mem_write(0x680151, bytes([mode]))
+            e.stubs[0x5B7F30] = lambda engine: engine.ret(0)
+            self.assertEqual(e.run(0x52BE01, 0x52BE06, 0x52BE35), target)
+
+    def test_quick_save_and_load_are_off_in_playback(self):
+        for hotkey, native in ((0x6EEF50, 0x5379FC), (0x6EEF90, 0x537D10)):
+            for mode, calls in ((0, [native]), (2, [])):
+                e = Engine()
+                e.uc.mem_write(0x680151, bytes([mode]))
+                e.uc.mem_write(0x67F2B4, b"\x05")
+                e.stubs[native] = lambda engine: engine.ret()
+                e.stubs[0x426158] = lambda engine: engine.ret()
+                e.run(hotkey, function=True)
+                self.assertEqual([c for c in e.calls if c == native], calls)
+
+    def test_match_result_finishes_recording(self):
+        for flag in (0x6680C8, 0x6680CC, 0x6680D0):
+            e = Engine()
+            e.u32(flag, 1)
+            e.run(0x4A8024, 0x4A802D, 0x4A808E)
+            self.assertEqual(e.calls, [0x462AA8])
+            self.assertEqual(e.uc.mem_read(0x680151, 1)[0], 0)
+            self.assertEqual(e.u32(flag), 1)
+        e = Engine()
+        self.assertEqual(e.run(0x4A8024, 0x4A802D, 0x4A808E), 0x4A808E)
+        self.assertEqual(e.calls, [])
+
+    def test_header_keeps_viewer_options_except_game_speed(self):
+        e = Engine()
+        e.uc.mem_write(0x668188, b"\x11" * 0xA8)
+        e.stubs[0x5C3945] = lambda engine: engine.ret()
+        e.stubs[0x4F5EC4] = lambda engine: engine.ret()
+        def load(engine):
+            engine.uc.mem_write(0x668188, b"\x22" * 0xA8)
+            engine.ret(1)
+        e.stubs[0x4F87C4] = load
+        self.stub_header(e)
+        e.run(0x6F3861, 0x6F3866)
+        self.assertEqual(bytes(e.uc.mem_read(0x668188, 0xA8)), b"\x22" * 4 + b"\x11" * 0xA4)
+
     def test_count_validation(self):
         for queued, count, valid in ((0, 0, True), (0, 4096, True), (0, 4097, False),
                                      (0, -1, False), (4095, 1, True), (4095, 2, False)):

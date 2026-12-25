@@ -8,6 +8,13 @@ cglobal Replay_Load_Header
 
 gstring recording_filename, "ratest.rarec"
 
+%define Options 0x00668188
+%define DROP_MARK "DROP"
+%assign OPTIONS_SIZE 0xA8
+[section .bss]
+viewer_options: resb OPTIONS_SIZE
+__SECT__
+
 ; A replay keeps the recorded house's sidebar. Only attract/demo playback
 ; suppresses activation, matching CO2's Session.Attract source-level repair.
 ; Cameo clicks are handled separately below; outgoing viewer orders are also
@@ -79,6 +86,15 @@ hack 0x0052BDEC, 0x0052BDF1
     push ecx
     jmp hackend
 
+; Queue_Playback polls the keyboard on every frame for Westwood's demo mode. It
+; eats any key it finds, and Escape there clears GameActive, which closes the
+; viewer instead of opening Options. Only attract playback wants that.
+hack 0x0052BE01, 0x0052BE06
+    test byte [recording_mode], 4
+    jz 0x0052BE35
+    call 0x005B7F30
+    jmp hackend
+
 ; Reject corrupt lengths before reading or silently dropping a full queue.
 hack 0x0052BF3A, 0x0052BF3F
     mov edx, [ebp-0x1C]
@@ -132,12 +148,44 @@ hack 0x0052BABA, 0x0052BAC1
     jmp hackend
 .network:
     pushad
+    mov ecx, [ebp-0x1C]          ; DoList index of this event
+    add ecx, [0x0066B06C]
+    and ecx, 4095
+    imul ecx, 20
+    xor edx, edx                 ; normal departure
+    cmp dword [ecx+0x0066B074+5], DROP_MARK
+    sete dl                      ; 1 = connection lost, written by Replay_Queue_Record
     mov eax, [ebp-0x24]
     mov eax, [eax+1]              ; HouseClass::ID
-    xor edx, edx                 ; normal departure, not connection loss
     call 0x00506624               ; Destroy_Connection (including package patches)
     popad
     jmp 0x0052BB02
+
+; A player who loses connection sends no EXIT event. The live game calls
+; Destroy_Connection(house, 1), which schedules the destruction of their army.
+; Remember the house here. Replay_Queue_Record runs later in the same frame and
+; stores an EXIT event with DROP_MARK as its data, for the handler above.
+sint dropped_houses, 0
+[section .data]
+drop_event:
+    db 16                         ; EXIT
+.frame_house: dd 0
+    dd DROP_MARK
+    times 11 db 0
+__SECT__
+
+hack 0x00506624, 0x00506629
+    cmp edx, 1
+    jne .not_dropped
+    test byte [recording_mode], 1
+    jz .not_dropped
+    bts dword [dropped_houses], eax
+.not_dropped:
+    push ebp
+    mov ebp, esp
+    push ebx
+    push ecx
+    jmp hackend
 
 ; Checked writes disable recording on disk failure without affecting the match.
 @LJMP 0x0052BD20, Replay_Queue_Record
@@ -162,12 +210,36 @@ Replay_Queue_Record:
     inc dword [esp]
     jmp .count
 .write_count:
+    mov ecx, [dropped_houses]
+.count_drops:
+    test ecx, ecx
+    jz .drops_counted
+    lea eax, [ecx-1]
+    and ecx, eax                  ; clear the lowest set bit
+    inc dword [esp]
+    jmp .count_drops
+.drops_counted:
     mov edx, esp
     mov eax, recording_file
     mov ebx, 4
     call 0x00462860
     cmp eax, 4
     jne .failed
+.write_drops:
+    bsf eax, [dropped_houses]
+    jz .drops_written
+    btr dword [dropped_houses], eax
+    shl eax, 26
+    or eax, [0x006680C4]
+    mov [drop_event.frame_house], eax
+    mov edx, drop_event
+    mov eax, recording_file
+    mov ebx, 20
+    call 0x00462860
+    cmp eax, 20
+    jne .failed
+    jmp .write_drops
+.drops_written:
     xor esi, esi
 .write_events:
     cmp esi, [0x0066B068]
@@ -205,6 +277,8 @@ Replay_Queue_Record:
 
 ; Native Session.Load appends Players. Release the spawner's old nodes first,
 ; retain the vector capacity, then load and seed playback from the header.
+; The header also holds the recorder's volume, scroll rate and hotkeys. Keep the
+; viewer's own, except GameSpeed (first field), which sets the replay pace.
 Replay_Load_Header:
     push eax
     call Replay_Validate_Header
@@ -223,8 +297,20 @@ Replay_Load_Header:
     jmp .release
 .load:
     mov dword [0x0068044A], 0
+    mov esi, Options
+    mov edi, viewer_options
+    mov ecx, OPTIONS_SIZE / 4
+    cld
+    rep movsd
     popad
     call 0x004F87C4
+    pushad
+    mov esi, viewer_options + 4
+    mov edi, Options + 4
+    mov ecx, OPTIONS_SIZE / 4 - 1
+    cld
+    rep movsd
+    popad
     push eax
     call 0x004F5EC4                 ; Init_Random AFTER restoring Seed
     pop eax

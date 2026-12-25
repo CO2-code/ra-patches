@@ -4,6 +4,9 @@
 
 cextern NativeReplay_ModeValue
 cextern NativeReplay_IsAtEnd
+cextern recording_mode
+cextern recording_file
+cextern pb_seeking
 cextern pb_restoring_snap
 cextern pb_saving_snap
 
@@ -99,15 +102,22 @@ hack 0x005B37D6, 0x005B37DC
     xor eax, eax
     jmp 0x005B390B
 
-; 4. Main_Loop prologue (clear of WWDEBUG 0x004A7C8B): capture frame-boundary keyframes
+; 4. Main_Loop prologue (clear of WWDEBUG 0x004A7C8B): capture frame-boundary keyframes.
+; Skips the whole frame when the replay is at its end or behind a dialog.
 hack 0x004A7C7C, 0x004A7C82
     sub esp, 0xB4
     pushfd
     pushad
     call pb_on_main_loop_top
+    test eax, eax
+    jnz .skip_frame
     popad
     popfd
     jmp hackend
+.skip_frame:
+    popad
+    popfd
+    jmp 0x004A8583          ; Main_Loop epilogue, returns !GameActive
 
 ; 5. Main_Loop timer/render check: speed scaling and fast-seek render skip
 hack 0x004A7E7B, 0x004A7E82
@@ -178,6 +188,17 @@ hack 0x00538704, 0x0053870E
     lea eax, [ebp-0x104]
     jmp hackend
 
+; 9b. Load_Game: do not let Post_Load_Game re-roll ore when restoring keyframe snapshots.
+; Post_Load_Game(0) calls Map.Overpass, which gives every ore cell a new random look
+; and recomputes its density. Westwood skips this for network loads; do the same here.
+hack 0x0053875A, 0x0053875F
+    cmp dword [pb_restoring_snap], 0
+    je .post_load
+    mov eax, 1
+.post_load:
+    call 0x0053AA5C
+    jmp hackend
+
 ; 10. Load_Game: skip BlackPalette fade when restoring keyframe snapshots
 hack 0x00538D56, 0x00538D5B
     cmp dword [pb_restoring_snap], 0
@@ -190,6 +211,54 @@ hack 0x00538ED0, 0x00538ED7
     cmp dword [pb_restoring_snap], 0
     jne 0x00538EF5
     cmp byte [0x00668009], 0xFF
+    jmp hackend
+
+; 12. Main_Loop: PlayerWins, PlayerLoses or PlayerRestarts (draw) is set.
+; Playback: skip the score screen, which ends the game, and hold at the last frame.
+; Recording: finish the file now. Closing the window on the score screen kills the
+; process, and the recording would be lost.
+hack 0x004A8024, 0x004A802D
+    mov eax, [0x006680C8]
+    or eax, [0x006680CC]
+    or eax, [0x006680D0]
+    jz .no_result
+    cmp dword [NativeReplay_ModeValue], 2
+    je .playback
+    test byte [recording_mode], 1
+    jz .no_result
+    pushad
+    mov eax, recording_file
+    call 0x00462AA8         ; CCFileClass::Close
+    and byte [recording_mode], 0xFE
+    popad
+.no_result:
+    cmp dword [0x006680C8], 0
+    je 0x004A808E
+    jmp hackend
+.playback:
+    xor eax, eax
+    mov [0x006680C8], eax
+    mov [0x006680CC], eax
+    mov [0x006680D0], eax
+    jmp 0x004A81C7
+
+; 13. EXIT event of the recorded player: hold at the last frame, do not leave the viewer.
+hack 0x004BDA97, 0x004BDA9C
+    cmp dword [NativeReplay_ModeValue], 2
+    je 0x004BDFED
+    mov eax, 0x00668248
+    jmp hackend
+
+; 14. OptionsClass::Save_Settings: the volume is 0 while a seek runs. Do not store that.
+hack 0x005263A8, 0x005263AD
+    cmp dword [pb_seeking], 0
+    je .save
+    ret
+.save:
+    push ebp
+    mov ebp, esp
+    push ebx
+    push ecx
     jmp hackend
 
 
