@@ -12,6 +12,7 @@ cextern NativeReplay_Size
 cextern NativeReplay_Close
 cextern NativeReplay_Frame
 cextern WorldState_ExportSnapshot
+cextern NativeReplay_ExportWorldState
 cextern pb_seeking
 cextern NativeReplay_ChatFrame
 cextern Replay_Load_Header
@@ -93,6 +94,8 @@ hack 0x528EDC, 0x528EE6
     add esp, 4
     cmp dword [pb_seeking], 0
     jne .continue
+    cmp dword [NativeReplay_ExportWorldState], 0
+    je .continue
     call WorldState_ExportSnapshot
     jmp .continue
 .replay_end:
