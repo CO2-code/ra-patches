@@ -161,6 +161,7 @@ cextern recording_file
 cextern recording_mode
 cextern NativeReplay_Bootstrap
 cextern NativeReplay_ModeValue
+cextern NativeReplay_AftermathEnabled
 cextern Replay_Native_Setup
 cextern recording_filename
 cextern Replay_Load_Header
@@ -1177,6 +1178,13 @@ Initialize_Spawn:
     jmp .record_end
 
 .native_replay_ready:
+    test byte [recording_mode], 2
+    jz .native_replay_aftermath_done
+    movzx eax, byte [NativeReplay_AftermathEnabled]
+    mov [NewUnitsEnabled], eax
+    mov [Version107InMix], eax
+    mov [aftermathenabled], al
+.native_replay_aftermath_done:
     test byte [recording_mode], 2
     jnz .playback_header_loaded
     jmp .record_end
