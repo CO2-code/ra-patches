@@ -11,6 +11,7 @@
 
 cextern OilPump_Pay
 cextern OilPump_OnCapture
+cextern NativeReplay_OilPumpsEnabled
 
 %assign STRUCT_PUMP                 63
 %assign RTTI_BUILDING               5
@@ -33,44 +34,17 @@ cextern OilPump_OnCapture
 ;   mov  eax, [ebp-0x58]       ; 8B 45 A8
 ;   test byte [eax+0x43], 2    ; F6 40 43 02
 @HACK 0x004D423E, _HouseClass__AI_Oil_Pump_Income
+    cmp     dword [NativeReplay_OilPumpsEnabled], 0
+    je      .continue
     pushad
-    push    dword [ebp-0x58]        ; HouseClass *
+    push    dword [ebp-0x58]
     call    OilPump_Pay
     add     esp, 4
     popad
+.continue:
     mov     eax, [ebp-0x58]
     test    byte [eax+0x43], 2
     jmp     0x004D4245
-@ENDHACK
-
-; BuildingTypeClass::Read_INI(CCINIClass &) - force Oil Pump flags at shared epilogue.
-; Hooking inside the "Capturable=" handler (0x00453EFC) was skipped whenever [V19] was
-; absent from rules.ini / scenario INI because Read_INI jumps straight to 0x00453FFB.
-; Hooking the single epilogue at 0x00453FFB (esi = this, eax = return bool) runs for
-; every BuildingTypeClass and enforces RA2 Oil Derrick flags on STRUCT_PUMP:
-;   * IsCaptureable = 1
-;   * IsRepairable  = 1 (required by InfantryClass::What_Action for Engineer entry)
-;   * IsUnsellable  = 1
-;   * MaxStrength fallback (400) if 0
-; Replaces:
-;   lea esp, [ebp-0x10] / pop edi / pop esi / pop ecx / pop ebx / pop ebp / ret
-@HACK 0x00453FFB, _BuildingTypeClass__Read_INI_Oil_Pump_Setup
-    cmp     byte [esi+BTYPE_ENUM], STRUCT_PUMP
-    jne     .done
-    or      byte [esi+BTYPE_FLAGS], BTYPE_IS_CAPTUREABLE
-    or      byte [esi+BTYPE_FLAGS2], BTYPE_IS_REPAIRABLE
-    or      byte [esi+BTYPE_FLAGS_HI], BTYPE_IS_UNSELLABLE
-    cmp     word [esi+BTYPE_STRENGTH], 0
-    jne     .done
-    mov     word [esi+BTYPE_STRENGTH], OIL_PUMP_FALLBACK_HP
-.done:
-    lea     esp, [ebp-0x10]
-    pop     edi
-    pop     esi
-    pop     ecx
-    pop     ebx
-    pop     ebp
-    ret
 @ENDHACK
 
 ; InfantryClass::What_Action(ObjectClass *) - show capture cursor on Oil Pump at any HP.
@@ -80,10 +54,16 @@ cextern OilPump_OnCapture
 ;   test byte [eax+0x192], 0x20 ; F6 80 92 01 00 00 20
 ;   jz   0x004EFCD1             ; 74 41
 @HACK 0x004EFC87, _InfantryClass__What_Action_Oil_Pump_Capture
+    cmp     dword [NativeReplay_OilPumpsEnabled], 0
+    je      .vanilla_cursor
     test    byte [eax+BTYPE_FLAGS], BTYPE_IS_CAPTUREABLE
     jz      .not_capturable
     cmp     byte [eax+BTYPE_ENUM], STRUCT_PUMP
     je      .capture_cursor
+    jmp     0x004EFC90
+.vanilla_cursor:
+    test    byte [eax+BTYPE_FLAGS], BTYPE_IS_CAPTUREABLE
+    jz      0x004EFCD1
     jmp     0x004EFC90
 .capture_cursor:
     jmp     0x004EFCB5
@@ -99,6 +79,8 @@ cextern OilPump_OnCapture
 ;   test ebx, ebx               ; 85 DB
 ;   jz   0x004EC644             ; 0F 84 A2 00 00 00
 @HACK 0x004EC594, _InfantryClass__Per_Cell_Process_Oil_Pump_Capture
+    cmp     dword [NativeReplay_OilPumpsEnabled], 0
+    je      .vanilla_capture
     test    ebx, ebx
     jz      .damage_instead
     test    eax, eax
@@ -108,17 +90,23 @@ cextern OilPump_OnCapture
     mov     edx, [edi+BLD_CLASS_ID]
     cmp     edx, -1
     je      .damage_instead
-    mov     eax, [0x0060181C]       ; BuildingTypeClass heap
+    mov     eax, [0x0060181C]
     test    eax, eax
     jz      .damage_instead
-    imul    edx, [eax+0x04]         ; edx *= stride
-    add     edx, [eax+0x10]         ; edx = BuildingTypeClass *
+    imul    edx, [eax+0x04]
+    add     edx, [eax+0x10]
     cmp     byte [edx+BTYPE_ENUM], STRUCT_PUMP
     je      .do_capture
 .damage_instead:
     jmp     0x004EC644
 .do_capture:
     jmp     0x004EC5A2
+.vanilla_capture:
+    test    eax, eax
+    jz      0x004EC644
+    test    ebx, ebx
+    jz      0x004EC644
+    jmp     hackend
 @ENDHACK
 
 ; BuildingClass::Captured(HouseClass *) - one-time RA2-style capture cash bonus.
@@ -128,12 +116,15 @@ cextern OilPump_OnCapture
 ; Replaces:
 ;   or byte [eax+0xD7], 4       ; 80 88 D7 00 00 00 04
 @HACK 0x0045B314, _BuildingClass__Captured_Oil_Pump_Bonus
+    cmp     dword [NativeReplay_OilPumpsEnabled], 0
+    je      .captured
     pushad
     push    dword [ebp-0x28]
     push    eax
     call    OilPump_OnCapture
     add     esp, 8
     popad
+.captured:
     or      byte [eax+BLD_FLAGS2], 0x04
     jmp     0x0045B31B
 @ENDHACK
