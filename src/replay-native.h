@@ -3,6 +3,10 @@
 
 #include <stddef.h>
 
+extern int NativeReplay_ExportWorldState;
+extern int NativeReplay_OilPumpsEnabled;
+extern int NativeReplay_AftermathEnabled;
+
 int NativeReplay_RecordChat(const char *,const char *,unsigned,unsigned);
 void NativeReplay_ChatFrame(unsigned);
 void Replay_Chat_Display(const char *,const char *,unsigned);
