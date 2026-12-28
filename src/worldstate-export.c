@@ -15,6 +15,9 @@ typedef HANDLE (WINAPI *WorldStateCreateFileA)(LPCSTR, DWORD, DWORD, LPSECURITY_
 typedef BOOL (WINAPI *WorldStateWriteFile)(HANDLE, LPCVOID, DWORD, LPDWORD, LPOVERLAPPED);
 typedef BOOL (WINAPI *WorldStateCloseHandle)(HANDLE);
 typedef DWORD (WINAPI *WorldStateSetFilePointer)(HANDLE, LONG, PLONG, DWORD);
+typedef BOOL (WINAPI *WorldStateSetEndOfFile)(HANDLE);
+typedef HMODULE (WINAPI *WorldStateLoadLibraryA)(LPCSTR);
+typedef FARPROC (WINAPI *WorldStateGetProcAddress)(HMODULE, LPCSTR);
 
 static char output[32768];
 static unsigned output_size;
@@ -23,6 +26,45 @@ static int export_started;
 static uint32_t last_frame;
 static unsigned object_count;
 static HANDLE active_file = INVALID_HANDLE_VALUE;
+static WorldStateSetEndOfFile set_end_of_file;
+static uint32_t snapshot_frames[65536];
+static uint32_t snapshot_offsets[65536];
+static unsigned snapshot_count;
+
+static int ensure_truncate_api(void) {
+    WorldStateLoadLibraryA load = *(WorldStateLoadLibraryA *)0x5E663C;
+    WorldStateGetProcAddress get = *(WorldStateGetProcAddress *)0x5E65FC;
+    HMODULE kernel = load("kernel32.dll");
+    if (!kernel) return 0;
+    set_end_of_file = (WorldStateSetEndOfFile)get(kernel, "SetEndOfFile");
+    return set_end_of_file != 0;
+}
+
+static void truncate_after(uint32_t frame) {
+    WorldStateCreateFileA create_file = *(WorldStateCreateFileA *)0x5E658C;
+    WorldStateCloseHandle close_handle = *(WorldStateCloseHandle *)0x5E6580;
+    WorldStateSetFilePointer set_file_pointer = *(WorldStateSetFilePointer *)0x5E6668;
+    HANDLE file;
+    unsigned i, keep = 0;
+    int found = 0;
+    uint32_t offset = 0;
+    if (!ensure_truncate_api()) return;
+    for (i = 0; i < snapshot_count; i++) {
+        if (snapshot_frames[i] > frame) break;
+        keep = i + 1;
+        offset = snapshot_offsets[i];
+        found = 1;
+    }
+    file = create_file("worldstate-export.jsonl", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
+    if (file == INVALID_HANDLE_VALUE) return;
+    if (set_file_pointer(file, (LONG)offset, 0, FILE_BEGIN) == INVALID_SET_FILE_POINTER || !set_end_of_file(file)) {
+        close_handle(file);
+        return;
+    }
+    close_handle(file);
+    snapshot_count = keep;
+    export_started = found;
+}
 
 static void flush_buffer(void) {
     WorldStateWriteFile write_file = *(WorldStateWriteFile *)0x5E6684;
@@ -212,9 +254,10 @@ void WorldState_ExportSnapshot(void) {
     void * const *houses = *(void * const * const *)WS_ADDR_HOUSE_PTRS;
 
     if (!*(const volatile uint32_t *)WS_ADDR_GAME_ACTIVE) return;
-    if (frame < last_frame) export_started = 0;
+    if (frame < last_frame) truncate_after(frame);
     last_frame = frame;
     if ((frame % 60u) != 0u) return;
+    if (snapshot_count && snapshot_frames[snapshot_count - 1] == frame) return;
 
     active_file = create_file(
         "worldstate-export.jsonl",
@@ -286,9 +329,15 @@ void WorldState_ExportSnapshot(void) {
         put_char('\n');
         flush_buffer();
     }
+    if (!output_failed && snapshot_count < 65536u) {
+        DWORD end_offset = set_file_pointer(active_file, 0, 0, FILE_CURRENT);
+        if (end_offset != INVALID_SET_FILE_POINTER) {
+            snapshot_frames[snapshot_count] = frame;
+            snapshot_offsets[snapshot_count] = end_offset;
+            snapshot_count++;
+            export_started = 1;
+        }
+    }
     close_handle(active_file);
     active_file = INVALID_HANDLE_VALUE;
-    if (!output_failed) {
-        export_started = 1;
-    }
 }
