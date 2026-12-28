@@ -36,7 +36,8 @@ SHA-256 uses this repository's public-domain implementation with private symbols
 before loading the header, reseeds after load, and repairs skirmish frame-zero and
 house execution. Multiplayer preserves the CRC's synchronized RNG cadence,
 consumes FRAMEINFO without offline transport comparisons, and handles remote EXIT
-through the live patched departure handler. Queue writes, counts and events are
+through the live patched departure handler. A player who lost connection has no EXIT
+event, so the recorder adds a marked one (see NATIVE-FORMAT.md). Queue writes, counts and events are
 checked. The recorded player's sidebar remains visible; cameo clicks are ignored
 before factory/placement changes. Viewer commands never enter the simulation, so
 `Queue_Options` and `Queue_Exit` are redirected in playback: Options (button, Escape)
@@ -82,7 +83,9 @@ files and an intentionally divergent but correctly hashed state sample. It uses
 only its own manifest-verified child processes. Its temporary developer install
 is separate from production, which runs directly in the client game directory.
 
-Twenty-three emitted-x86 tests cover queue/RNG/header/sidebar, offline startup and chat capture. Four format tests cover version-2 compatibility and version-3 chat validation. The raw-stream
+Twenty-eight emitted-x86 tests cover queue/RNG/header/sidebar, offline startup, lost
+connections, viewer keys and the end of a match. They check that the chat hooks keep the
+message buffers, not that chat is stored. Four format tests cover version-2 compatibility and version-3 chat validation. The raw-stream
 development tools (`replay_test.py`, `smoke_test.py`, `--legacy-raw`) remain useful
 for individual queue regressions; they are not installed or used by the client.
 

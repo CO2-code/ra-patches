@@ -116,8 +116,7 @@ def build(source, output, trace=False, native=True):
                    ("replay-spectator", ROOT / "tools/replay/replay-spectator.asm")]
         if native:
             sources.extend([("chat", ROOT / "src/chat.asm"),
-                            ("chat-self", ROOT / "src/ingame_display_messages_from_yourself.asm"),
-                            ("chat-test-stubs", ROOT / "tools/replay/chat-test-stubs.asm")])
+                            ("chat-self", ROOT / "src/ingame_display_messages_from_yourself.asm")])
             sources.append(("native-hooks", ROOT / "src/replay-native-hooks.asm"))
             sources.append(("controls-hooks", ROOT / "src/replay-controls-hooks.asm"))
             # Oil Pump income + Engineer capture change game state, so a replay recorded with
@@ -158,6 +157,12 @@ def build(source, output, trace=False, native=True):
         }}
         _recording_mode = 0x680151;
         _recording_file = 0x6800f1;
+        /* src/chat-func.c as linked in the package: mute, ignore and !spec handling. */
+        OutgoingMessageAllowed = 0x6eec60;
+        _OutgoingMessageAllowed = 0x6eec60;
+        IncomingMessageAllowed = 0x6eece0;
+        _IncomingMessageAllowed = 0x6eece0;
+        _HouseDestructFrames = 0x704360;
         """, encoding="ascii")
         linked = work / "linked.exe"
         subprocess.run(["ld", "-m", "i386pe", "--image-base=0x400000",

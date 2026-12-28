@@ -188,10 +188,25 @@ static unsigned timestamp(void) {
     days=era*146097+yoe*365+yoe/4-yoe/100+doy-719468;
     return (unsigned)days*86400+t.wHour*3600+t.wMinute*60+t.wSecond;
 }
+/* Replays get shared. The spawner blanks player addresses in spawn.ini after it
+   reads them, so do not store them here either. Zero the digits in place, so
+   203.0.113.7 becomes 000.0.000.0. Playback opens no sockets. */
+static void hide_addresses(unsigned char *p) {
+    while(*p) {
+        unsigned char *key,*end;
+        while(*p==' '||*p=='\t'||*p=='\r'||*p=='\n') p++;
+        key=p; while(*p && *p!='=' && *p!='\r' && *p!='\n') p++;
+        end=p; while(end>key && (end[-1]==' '||end[-1]=='\t')) end--;
+        if(*p!='=') continue;
+        if(equal((char *)key,end-key,"Ip")) { while(*p && *p!='\r' && *p!='\n') { if(*p>='0'&&*p<='9') *p='0'; p++; } }
+        else while(*p && *p!='\r' && *p!='\n') p++;
+    }
+}
 static int record_setup(unsigned char *spawn,unsigned spawn_size,const char *out) {
     char scenario[1024],value[64]; unsigned map_size,utf_size,start;
     unsigned char *map=0,*front=0; int ok=0;
     if(!ini(spawn,"Settings","Scenario",scenario,sizeof(scenario)) || !equal(scenario,nr_strlen(scenario),"spawnmap.ini")) return 0;
+    hide_addresses(spawn);
     map=read_path(scenario,&map_size,SETUP_LIMIT); if(!map) return 0;
     digest(map,map_size,state->header+1272);
     state->file=replay_file(out,1); if(state->file==INVALID_HANDLE_VALUE) goto done;
@@ -470,10 +485,16 @@ unsigned NativeReplay_GetTotalFrames(void) {
     return U32(state->header + 1052);
 }
 
+/* Nominal match rate. The header keeps GameSpeed as 60 Hz ticks per frame; 0 is
+   "as fast as possible" and counts as 60 FPS. DesiredFrameRate is not usable here:
+   it stays 0 in skirmish and changes during a network match. */
 unsigned NativeReplay_GetFps(void) {
-    unsigned desired = *(unsigned *)0x67f32d;
-    if(desired >= 1 && desired <= 60) return desired;
-    return 15u;
+    unsigned ticks;
+    if(!state) return 60u;
+    ticks = U32(state->header + 1040);
+    if(ticks < 1) ticks = 1;
+    if(ticks > 6) ticks = 6;
+    return 60u / ticks;
 }
 
 void NativeReplay_GetCursors(unsigned *event_pos, unsigned *check_pos, unsigned *last_frame) {

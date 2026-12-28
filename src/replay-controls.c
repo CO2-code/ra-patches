@@ -14,6 +14,7 @@
 #define ADDR_MAP_SIDEBAR_FLAG   (ADDR_MOUSE_MAP + 0x15F6u)
 #define ADDR_GAME_ACTIVE        0x00669924u
 #define ADDR_OPTIONS_DIALOG     0x00680834u
+#define ADDR_OPTIONS            0x00668188u
 #define ADDR_OPTIONS_VOLUME     0x00668190u
 #define ADDR_FRAME_TIMER_DELAY  0x006807FDu
 #define ADDR_SCEN_RANDOM        0x006678E8u
@@ -32,6 +33,7 @@
 
 #define DOLIST_CAP              4096u
 #define EVENT_SIZE              20u
+#define OPTIONS_SIZE            0xA8u
 #define MAX_SNAPSHOTS           64
 #define SNAP_BASE_SLOT          900
 #define MIN_SNAP_INTERVAL       450u
@@ -51,6 +53,10 @@ enum {
 };
 
 extern int NativeReplay_ModeValue;
+
+/* src/auto-resign-func.c: when to blow up the army of a player who left. Not part of a
+   saved game, so keyframes have to carry it. */
+extern uint32_t HouseDestructFrames[20];
 
 /* ASM Watcom/cdecl shims in replay-controls-hooks.asm */
 void pb_watcom_call_back(void);
@@ -114,6 +120,7 @@ typedef struct {
     uint32_t crypt_random;
     uint32_t scen_random;
     uint32_t mp_house_frames[7];
+    uint32_t destruct_frames[20];
     uint32_t do_count;
     uint32_t do_head;
     uint32_t do_tail;
@@ -821,6 +828,7 @@ static void capture_snapshot_here(uint32_t frame) {
     snap->crypt_random = *(volatile uint32_t *)ADDR_CRYPT_RANDOM;
     snap->scen_random  = *(volatile uint32_t *)ADDR_SCEN_RANDOM;
     nr_memcpy(snap->mp_house_frames, (const void *)ADDR_MP_HOUSE_FRAMES, sizeof(snap->mp_house_frames));
+    nr_memcpy(snap->destruct_frames, HouseDestructFrames, sizeof(snap->destruct_frames));
 
     do_count = *(volatile uint32_t *)ADDR_DOLIST_COUNT;
     do_head  = *(volatile uint32_t *)ADDR_DOLIST_HEAD;
@@ -859,6 +867,7 @@ static int restore_snapshot_slot(int slot_idx) {
     uint32_t saved_tactical;
     uint8_t saved_sidebar_bit;
     uint8_t cur_sidebar;
+    uint8_t viewer_options[OPTIONS_SIZE];
 
     if (slot_idx < 0 || slot_idx >= snapshot_count) return 0;
     snap = &snapshots[slot_idx];
@@ -866,18 +875,20 @@ static int restore_snapshot_slot(int slot_idx) {
     saved_tactical = *(volatile uint32_t *)ADDR_MAP_TACTICAL_COORD;
     saved_sidebar_bit = (*(volatile uint8_t *)ADDR_MAP_SIDEBAR_FLAG) & 1;
 
+    /* Load_Game rebuilds some frame timers from the live Frame. Rewind Frame first. */
+    *(volatile uint32_t *)ADDR_FRAME = snap->frame;
     pb_restoring_snap = 1;
+    /* The keyframe holds old options too. Keep the viewer's, except GameSpeed (first field). */
+    nr_memcpy(viewer_options, (const void *)ADDR_OPTIONS, OPTIONS_SIZE);
     pb_watcom_load_game(SNAP_BASE_SLOT + slot_idx);
+    nr_memcpy((void *)(ADDR_OPTIONS + 4u), viewer_options + 4, OPTIONS_SIZE - 4u);
     pb_restoring_snap = 0;
-
-    if (pb_audio_muted) {
-        *(volatile uint16_t *)ADDR_OPTIONS_VOLUME = 0;
-    }
 
     *(volatile uint32_t *)ADDR_FRAME        = snap->frame;
     *(volatile uint32_t *)ADDR_CRYPT_RANDOM = snap->crypt_random;
     *(volatile uint32_t *)ADDR_SCEN_RANDOM  = snap->scen_random;
     nr_memcpy((void *)ADDR_MP_HOUSE_FRAMES, snap->mp_house_frames, sizeof(snap->mp_house_frames));
+    nr_memcpy(HouseDestructFrames, snap->destruct_frames, sizeof(snap->destruct_frames));
 
     *(volatile uint32_t *)ADDR_OUTLIST_COUNT = 0;
     *(volatile uint32_t *)ADDR_OUTLIST_HEAD  = 0;
@@ -916,10 +927,12 @@ static void start_seek_to(int target_frame) {
     if (target_frame > total) target_frame = total;
     if (cur > total) cur = total;
 
-    if (target_frame == cur && !pb_at_end) return;
+    if (target_frame == cur && !pb_at_end && !pb_seeking) return;
 
-    if (target_frame > cur && !pb_at_end) {
-        pb_was_paused_before_seek = pb_paused;
+    /* A new request during a seek changes the target. Keep the first pause state. */
+    if (!pb_seeking) pb_was_paused_before_seek = pb_paused;
+
+    if (target_frame > cur && !pb_at_end && pb_pending_restore_slot < 0) {
         pb_seek_target = target_frame;
         pb_seeking = 1;
         pb_paused = 0;
@@ -937,7 +950,6 @@ static void start_seek_to(int target_frame) {
         else break;
     }
 
-    pb_was_paused_before_seek = pb_paused;
     pb_seek_target = target_frame;
     pb_pending_restore_slot = best;
     pb_seeking = 1;
@@ -954,6 +966,9 @@ static void trigger_action(int act) {
     uint32_t fps = NativeReplay_GetFps();
     int jump = (int)(15u * fps);
 
+    /* Relative jumps add up from the pending target, not from the catch-up frame. */
+    if (pb_seeking && pb_seek_target >= 0) cur = (uint32_t)pb_seek_target;
+
     switch (act) {
         case PB_ACT_JUMP_START:
             if (cur > 0 || pb_at_end) start_seek_to(0);
@@ -969,9 +984,10 @@ static void trigger_action(int act) {
             break;
         case PB_ACT_PLAY_PAUSE:
             if (pb_at_end) {
-                pb_paused = 0;
                 start_seek_to(0);
                 pb_was_paused_before_seek = 0;
+            } else if (pb_seeking) {
+                pb_was_paused_before_seek = !pb_was_paused_before_seek;
             } else {
                 pb_paused = !pb_paused;
                 pb_step_frames = 0;
@@ -1000,13 +1016,26 @@ static void trigger_action(int act) {
 }
 
 /* ---- Engine Lifecycle Hooks ---- */
-void pb_on_main_loop_top(void) {
+/* Returns: 0 = run this frame; 1 = leave Main_Loop without simulating a frame */
+int pb_on_main_loop_top(void) {
     uint32_t frame;
-    if (NativeReplay_ModeValue != 2) return;
-    if (*(volatile uint32_t *)ADDR_GAME_ACTIVE == 0) return;
+    if (NativeReplay_ModeValue != 2) return 0;
+    if (*(volatile uint32_t *)ADDR_GAME_ACTIVE == 0) return 0;
+
+    /* Network sessions keep calling Main_Loop from inside an open dialog. */
+    if (*(volatile uint8_t *)ADDR_OPTIONS_DIALOG != 0) {
+        pb_watcom_keyboard_check();
+        return 1;
+    }
+
+    /* Nothing is recorded past the end, so do not run a frame there. Stay in the pause
+       loop after a dialog closes, and load a requested keyframe before anything else. */
+    if (pb_at_end || pb_pending_restore_slot >= 0) {
+        pb_on_sync_delay_end();
+        return 1;
+    }
 
     frame = *(volatile uint32_t *)ADDR_FRAME;
-    if (pb_pending_restore_slot >= 0) return;
 
     if (!pb_at_end) {
         if (snapshot_count == 0 && frame == 0) {
@@ -1018,6 +1047,7 @@ void pb_on_main_loop_top(void) {
             }
         }
     }
+    return 0;
 }
 
 /* Returns: 0 = normal frame timer path; 1 = skip RenderMainLoop cleanly during fast seek */
@@ -1039,6 +1069,8 @@ int pb_on_main_loop_timer(void) {
     }
 
     base_delay = *(volatile uint32_t *)ADDR_FRAME_TIMER_DELAY;
+    /* "Maximum" speed matches have no delay to scale. Give slow motion one tick. */
+    if (base_delay == 0 && pb_speed_idx < 2) base_delay = 1;
     if (pb_speed_idx != 2 && base_delay > 0) {
         uint32_t num_q8 = ((base_delay << 8) * 256u) / (uint32_t)speed_q8[pb_speed_idx] + pb_tick_rem_q8;
         uint32_t scaled = num_q8 >> 8;

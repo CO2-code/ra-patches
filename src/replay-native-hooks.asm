@@ -128,8 +128,7 @@ Replay_Chat_Display:
     shr eax, 8
     push eax
     push 0x4046
-    movsx eax, byte [0x0067F313]
-    push eax
+    push ebx                     ; recorded sender's color, as in live chat
     mov eax, 0x0067F5A8
     call 0x0050542C
     popad
