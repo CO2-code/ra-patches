@@ -1,6 +1,6 @@
 # RA1 replay world-state export
 
-The exporter is called from the native replay frame hook only while a native replay is playing. It writes one JSON object per line to `worldstate-export.jsonl` in the game working directory, once every 60 simulation frames.
+The exporter runs only during native replay playback when the recorded `spawn.ini` contains `[Settings]` `EnableWorldStateExport=Yes`. It writes one JSON object per line to `worldstate-export.jsonl` in the game working directory, once every 60 simulation frames. Export is off by default. When playback rewinds, records after the restored frame are truncated before export resumes.
 
 ## Current snapshot fields
 
