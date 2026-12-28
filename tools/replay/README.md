@@ -56,9 +56,13 @@ the already-linked package spawner to the same behavior.
 
 `replay-controls.c` and `replay-controls-hooks.asm` provide the in-game playback
 bar, pause/resume, speed adjustment, frame stepping and seeking. `spectators-func.c`
-draws live player-stat cards. The Oil Pump hooks make the neutral pump capturable,
-repairable, and income-producing; both income and capture are part of the replay
-simulation patch so recordings use the same game rules.
+draws live player-stat cards. The Oil Pump gameplay patch is opt-in through `[Settings] EnableOilPumps=Yes` in
+`spawn.ini`. The original setting is stored in the replay and restored for playback,
+so both sides use the same rules. When enabled, Oil Pumps pay income and give a
+one-time capture bonus; the patch respects the map's existing `Capturable` rule and
+does not force campaign or map structures to become capturable. The optional
+world-state JSONL exporter is enabled with `[Settings] EnableWorldStateExport=Yes`;
+it is off by default and truncates snapshots after a rewind.
 
 `worldstate-export.c` writes periodic JSONL snapshots during replay playback for
 offline inspection. See [WORLDSTATE-EXPORT.md](WORLDSTATE-EXPORT.md),
