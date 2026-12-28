@@ -40,7 +40,8 @@ typedef struct {
     BOOL (WINAPI *HeapFree)(HANDLE,DWORD,LPVOID);
     BOOL (WINAPI *CreateDirectoryW)(LPCWSTR,LPSECURITY_ATTRIBUTES);
     int (WINAPI *MultiByteToWideChar)(UINT,DWORD,LPCCH,int,LPWSTR,int);
-    DWORD (WINAPI *GetModuleFileNameA)(HMODULE,LPSTR,DWORD);
+    DWORD (WINAPI *GetModuleFileNameW)(HMODULE,LPWSTR,DWORD);
+    int (WINAPI *MessageBoxA)(HWND,LPCSTR,LPCSTR,UINT);
     void (WINAPI *GetSystemTime)(LPSYSTEMTIME);
     BOOL (WINAPI *FlushFileBuffers)(HANDLE);
     void (WINAPI *ExitProcess)(UINT);
@@ -50,6 +51,11 @@ static HANDLE heap;
 int NativeReplay_ModeValue;
 int NativeReplay_Bound;
 int NativeReplay_ClientRequest;
+int NativeReplay_ExportWorldState;
+int NativeReplay_OilPumpsEnabled;
+int NativeReplay_AftermathEnabled;
+static int replay_engine_mismatch;
+static unsigned replay_mismatch_frame;
 
 typedef struct {
     HANDLE file;
@@ -80,10 +86,11 @@ static int initialize_api(void) {
     RESOLVE(CreateFileA); RESOLVE(CreateFileW); RESOLVE(ReadFile); RESOLVE(WriteFile);
     RESOLVE(CloseHandle); RESOLVE(GetFileSize); RESOLVE(SetFilePointer);
     RESOLVE(GetProcessHeap); RESOLVE(HeapAlloc); RESOLVE(HeapReAlloc); RESOLVE(HeapFree);
-    RESOLVE(CreateDirectoryW); RESOLVE(MultiByteToWideChar); RESOLVE(GetModuleFileNameA);
+    RESOLVE(CreateDirectoryW); RESOLVE(MultiByteToWideChar); RESOLVE(GetModuleFileNameW);
     RESOLVE(GetSystemTime); RESOLVE(FlushFileBuffers);
     RESOLVE(ExitProcess);
 #undef RESOLVE
+    { HMODULE user=load("user32.dll"); if(user) api.MessageBoxA=(void *)get(user,"MessageBoxA"); }
     heap=api.GetProcessHeap(); return heap!=0;
 }
 static void *alloc(unsigned n) { return api.HeapAlloc(heap,HEAP_ZERO_MEMORY,n?n:1); }
@@ -147,6 +154,15 @@ static int ini(const unsigned char *text,const char *section,const char *key,cha
 }
 static int truth(const char *s) { return equal(s,nr_strlen(s),"yes")||equal(s,nr_strlen(s),"true")||equal(s,nr_strlen(s),"1"); }
 static unsigned decimal(const char *s) { unsigned n=0; while(*s>='0'&&*s<='9') n=n*10+*s++-'0'; return n; }
+static void read_replay_options(const unsigned char *spawn) {
+    char value[64];
+    NativeReplay_ExportWorldState=ini(spawn,"Settings","EnableWorldStateExport",value,sizeof(value))&&truth(value);
+    NativeReplay_OilPumpsEnabled=ini(spawn,"Settings","EnableOilPumps",value,sizeof(value))&&truth(value);
+    NativeReplay_AftermathEnabled=ini(spawn,"Settings","Aftermath",value,sizeof(value))&&truth(value);
+}
+static void show_replay_message(const char *message) {
+    if(api.MessageBoxA) api.MessageBoxA(0,message,"CnCNet RA1 Replay",0x10);
+}
 static int relative(const char *p) {
     const char *s=p; if(!*p || *p=='/' || *p=='\\') return 0;
     while(*p) { if(*p==':' || (unsigned char)*p<32) return 0;
@@ -161,9 +177,13 @@ static HANDLE replay_file(const char *path,int record) {
 }
 static void digest(const void *p,unsigned n,unsigned char *out) { CSha256 h; Sha256_Init(&h); Sha256_Update(&h,p,n); Sha256_Final(&h,out); }
 static int engine_hash(unsigned char *out) {
-    char path[MAX_PATH]; unsigned n; unsigned char *p;
-    if(!api.GetModuleFileNameA(0,path,sizeof(path))) return 0;
-    p=read_path(path,&n,32*1024*1024); if(!p) return 0; digest(p,n,out); release(p); return 1;
+    wchar_t path[MAX_PATH]; unsigned n; unsigned char *p; HANDLE f;
+    if(!api.GetModuleFileNameW(0,path,MAX_PATH)) return 0;
+    f=api.CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,0,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,0);
+    if(f==INVALID_HANDLE_VALUE) return 0;
+    p=read_handle(f,&n,32*1024*1024); api.CloseHandle(f);
+    if(!p) return 0;
+    digest(p,n,out); release(p); return 1;
 }
 static int compressed_write(const void *p,int n,void *user) {
     ReplayState *r=user; if(n<0 || !write_bytes(r->file,p,(unsigned)n)) { r->failed=1; return 0; } return 1;
@@ -271,7 +291,7 @@ static int playback_setup(const char *path) {
        (version!=2 && version!=3)) goto done;
     nr_memcpy(state->header,file,header_size);
     if(h[0]!=0x50525259 || h[1]!=1 || h[2]!=header_size || h[1096/4]!=0x4e314152 || h[1104/4]!=1 || !(h[1056/4]&1)) goto done;
-    if(!engine_hash(hash)||nr_memcmp(hash,file+1208,32)) { log_line("Replay engine fingerprint differs."); goto done; }
+    if(!engine_hash(hash)||nr_memcmp(hash,file+1208,32)) { replay_engine_mismatch=1; log_line("Replay engine fingerprint differs."); goto done; }
     if(h[1032/4]>SETUP_LIMIT*2||h[1036/4]>SETUP_LIMIT*2 ||
        h[1108/4]!=header_size+h[1032/4]+h[1036/4] ||
        !h[1112/4]||h[1112/4]>SETUP_LIMIT||!span(h[1108/4],h[1112/4],n) ||
@@ -302,6 +322,7 @@ static int playback_setup(const char *path) {
        game setup here before its INI parser runs; never replay viewer settings. */
     spawn=alloc(h[1112/4]+1); if(!spawn) goto done;
     nr_memcpy(spawn,file+h[1108/4],h[1112/4]);
+    read_replay_options(spawn);
     /* The map metadata is UTF-8. Reverse the lossless Latin-1 conversion. */
     { unsigned i=0,j=0; while(i<map_raw) { unsigned c=map[i++];
         if(c>=0xc2&&c<=0xc3) { if(i==map_raw||(map[i]&0xc0)!=0x80) goto done; c=((c&3)<<6)|(map[i++]&63); }
@@ -321,6 +342,8 @@ int NativeReplay_Bootstrap(void) {
     unsigned size; unsigned char *spawn; char request[1024],value[64]; int playback=0,ok=1;
     if(!initialize_api()) return 0;
     spawn=read_path("spawn.ini",&size,SETUP_LIMIT); if(!spawn) return 1;
+    replay_engine_mismatch=0; replay_mismatch_frame=0;
+    read_replay_options(spawn);
     ini(spawn,"Settings","ReplayFile",request,sizeof(request));
     if(*request) playback=1;
     else {
@@ -347,7 +370,11 @@ int NativeReplay_Bootstrap(void) {
 done:
     release(spawn);
     /* A rejected -SPAWN playback must return to the client, not Westwood's menu. */
-    if(!ok && playback) api.ExitProcess(1);
+    if(!ok && playback) {
+        if(replay_engine_mismatch) show_replay_message("This replay was recorded with a different RA1 executable. Restore the matching game build to play it.");
+        else show_replay_message("This replay is incomplete, corrupt, incompatible, or unreadable. See replay-native.log for details.");
+        api.ExitProcess(1);
+    }
     return ok;
 }
 
@@ -437,7 +464,7 @@ int NativeReplay_Frame(unsigned frame,unsigned seed,unsigned crc) {
     } else if(NativeReplay_ModeValue==2) {
         if(state->check_pos==state->check_size) return 0;
         if(nr_memcmp(sample,state->checks+state->check_pos,12)) {
-            state->failed=1; number_line("Native replay state mismatch at frame ",frame); return 0;
+            state->failed=1; replay_mismatch_frame=frame; number_line("Native replay state mismatch at frame ",frame); return 0;
         }
         state->check_pos+=12; state->last_frame=frame;
     }
@@ -473,6 +500,7 @@ int NativeReplay_Close(void) {
         ok=!state->failed && state->check_pos==state->check_size;
         log_line(ok?"Native replay playback: all frame/RNG/CRC samples match.":"Native replay playback ended before all samples matched.");
         number_line("Matched frame/RNG/CRC samples: ",state->check_pos/12);
+        if(state->failed) show_replay_message("Replay playback stopped because the game state diverged from the recording. See replay-native.log for the frame number.");
     }
     if(NativeReplay_ModeValue==2) ReplayControls_OnClose();
     release(state->events); release(state->checks); release(state->chat); release(state->compressor);
