@@ -50,9 +50,11 @@ static const unsigned char *Oil_ResolveCCPtr(uint32_t heapGlobalAddr, int32_t id
     return buffer + (uint32_t)id * stride;
 }
 
+extern int NativeReplay_OilPumpsEnabled;
+
 void OilPump_OnCapture(const unsigned char *building, unsigned char *newHouse)
 {
-    if (!building || !newHouse) return;
+    if (!NativeReplay_OilPumpsEnabled || !building || !newHouse) return;
     if (building[OBJ_RTTI] != RTTI_BUILDING) return;
     if (building[BLD_FLAGS2] & BLD_IS_CAPTURED) return;
     if (newHouse[HC_HousesType] == HOUSE_NEUTRAL) return;
@@ -68,6 +70,7 @@ void OilPump_OnCapture(const unsigned char *building, unsigned char *newHouse)
 
 void OilPump_Pay(unsigned char *house)
 {
+    if (!NativeReplay_OilPumpsEnabled) return;
     uint32_t frame = *(const volatile uint32_t *)OIL_ADDR_FRAME;
     if (frame == 0 || (frame % OIL_PUMP_INTERVAL_FRAMES) != 0) return;
 
