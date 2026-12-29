@@ -556,7 +556,8 @@ static int playback_setup(const char *path) {
     nr_memcpy(state->header,file,header_size);
     if(h[0]!=0x50525259 || h[1]!=1 || h[2]!=header_size || h[1096/4]!=0x4e314152 || h[1104/4]!=1 || !(h[1056/4]&1))
         REPLAY_REJECT("Replay header is invalid or the recording was never finalized.");
-    if(!engine_hash(hash)||nr_memcmp(hash,file+1208,32)) {
+    if(!engine_hash(hash)) REPLAY_REJECT("The running RA1 executable could not be fingerprinted.");
+    if(nr_memcmp(hash,file+1208,32)) {
         replay_engine_mismatch=1;
         REPLAY_REJECT("This replay was recorded with a different RA1 executable. Restore the matching game build.");
     }
