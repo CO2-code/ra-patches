@@ -231,6 +231,166 @@ static int journal_checkpoint(unsigned frame) {
     checkpoint[3]=frame;
     return journal_record(4,checkpoint,16) && api.FlushFileBuffers(state->journal);
 }
+static HANDLE open_recovery_target(const char *path) {
+    wchar_t wide[1024];
+    if(!relative(path) || !api.MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,path,-1,wide,1024)) return INVALID_HANDLE_VALUE;
+    return api.CreateFileW(wide,GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ,0,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,0);
+}
+static int recover_partial_recording(void) {
+    HANDLE journal=INVALID_HANDLE_VALUE,target=INVALID_HANDLE_VALUE;
+    ReplayState *r=0;
+    unsigned journal_size=0,high=0,path_size=0,record_start=0,checkpoint_end=0;
+    unsigned event_total=0,check_total=0,chat_total=0,checkpoint[4]={0,0,0,0};
+    unsigned event_start=0,header_size=0,target_size=0,record[2],type,length;
+    unsigned char path[1024],buffer[16384];
+    int ok=0;
+    journal=api.CreateFileA("native-replay-recovery.journal",GENERIC_READ,FILE_SHARE_READ,0,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,0);
+    if(journal==INVALID_HANDLE_VALUE) return 0;
+    journal_size=api.GetFileSize(journal,&high);
+    if(high || journal_size<12 || !read_bytes(journal,record,12) ||
+       record[0]!=0x314A4152 || record[1]!=1 || !record[2] || record[2]>=sizeof(path) ||
+       record[2]>journal_size-12) goto done;
+    path_size=record[2];
+    if(!read_bytes(journal,path,path_size)) goto done;
+    path[path_size]=0;
+    if(!relative((const char *)path)) goto done;
+    record_start=12+path_size;
+    target=open_recovery_target((const char *)path);
+    if(target==INVALID_HANDLE_VALUE) goto done;
+    if(!read_bytes(target,(char *)path,0)) goto done;
+    {
+        unsigned char header[HEADER_SIZE];
+        if(api.SetFilePointer(target,0,0,FILE_BEGIN)==INVALID_SET_FILE_POINTER ||
+           !read_bytes(target,header,HEADER_SIZE)) goto done;
+        header_size=U32(header+8);
+        if(header_size!=HEADER_SIZE || U32(header+1096)!=0x4e314152 ||
+           U32(header+1100)!=3 || U32(header)!=0x50525259 ||
+           U32(header+1108)!=header_size+U32(header+1032)+U32(header+1036) ||
+           U32(header+1116)!=U32(header+1108)+U32(header+1112) || !U32(header+1112)) goto done;
+        event_start=U32(header+1116);
+        target_size=api.GetFileSize(target,&high);
+        if(high || target_size<event_start) goto done;
+        if(U32(header+1056)&1) {
+            api.CloseHandle(target); target=INVALID_HANDLE_VALUE;
+            api.CloseHandle(journal); journal=INVALID_HANDLE_VALUE;
+            api.DeleteFileA("native-replay-recovery.journal");
+            return 1;
+        }
+        r=alloc(sizeof(ReplayState));
+        if(!r) goto done;
+        nr_memcpy(r->header,header,HEADER_SIZE);
+    }
+    if(api.SetFilePointer(journal,record_start,0,FILE_BEGIN)==INVALID_SET_FILE_POINTER) goto done;
+    while(api.SetFilePointer(journal,0,0,FILE_CURRENT)<journal_size) {
+        unsigned current=api.SetFilePointer(journal,0,0,FILE_CURRENT);
+        if(current==INVALID_SET_FILE_POINTER || journal_size-current<8 || !read_bytes(journal,record,8)) break;
+        type=record[0]; length=record[1];
+        if(length>journal_size-current-8) break;
+        if(type==1) {
+            if(length>EVENTS_LIMIT-event_total) break;
+            event_total+=length;
+        } else if(type==2) {
+            if(length!=12 || check_total>CHECKS_LIMIT-12) break;
+            check_total+=12;
+        } else if(type==3) {
+            if(length<8 || length>CHAT_LIMIT-chat_total) break;
+            chat_total+=length;
+        } else if(type==4) {
+            if(length!=16 || !read_bytes(journal,checkpoint,16)) break;
+            if(checkpoint[0]==event_total && checkpoint[1]==check_total &&
+               checkpoint[2]==chat_total && checkpoint[0]<=EVENTS_LIMIT &&
+               checkpoint[1]<=CHECKS_LIMIT && checkpoint[2]<=CHAT_LIMIT) {
+                unsigned end=api.SetFilePointer(journal,0,0,FILE_CURRENT);
+                if(end!=INVALID_SET_FILE_POINTER) checkpoint_end=end;
+            }
+            continue;
+        } else break;
+        if(api.SetFilePointer(journal,(LONG)length,0,FILE_CURRENT)==INVALID_SET_FILE_POINTER) break;
+    }
+    if(!checkpoint_end || !checkpoint[0] || !checkpoint[1]) goto done;
+    r->file=target; target=INVALID_HANDLE_VALUE;
+    r->journal=INVALID_HANDLE_VALUE;
+    r->compressor=alloc(sizeof(tdefl_compressor));
+    r->checks=alloc(checkpoint[1]);
+    r->chat=checkpoint[2]?alloc(checkpoint[2]):0;
+    if(!r->compressor || !r->checks || (checkpoint[2]&&!r->chat)) goto done;
+    r->check_cap=checkpoint[1]; r->chat_cap=checkpoint[2];
+    state=r;
+    if(api.SetFilePointer(state->file,(LONG)event_start,0,FILE_BEGIN)==INVALID_SET_FILE_POINTER ||
+       !api.SetEndOfFile(state->file) || !start_compressor()) goto done;
+    Sha256_Init(&state->event_hash);
+    if(api.SetFilePointer(journal,(LONG)record_start,0,FILE_BEGIN)==INVALID_SET_FILE_POINTER) goto done;
+    while(api.SetFilePointer(journal,0,0,FILE_CURRENT)<checkpoint_end) {
+        unsigned current=api.SetFilePointer(journal,0,0,FILE_CURRENT);
+        unsigned consumed=0;
+        if(current==INVALID_SET_FILE_POINTER || !read_bytes(journal,record,8)) goto done;
+        type=record[0]; length=record[1];
+        if(type==1) {
+            if(length>checkpoint[0]-state->event_size) goto done;
+            while(consumed<length) {
+                unsigned take=length-consumed;
+                if(take>sizeof(buffer)) take=sizeof(buffer);
+                if(!read_bytes(journal,buffer,take) || !compressed(buffer,take,0)) goto done;
+                Sha256_Update(&state->event_hash,buffer,take);
+                state->event_size+=take; consumed+=take;
+            }
+        } else if(type==2) {
+            if(length!=12 || state->check_size>checkpoint[1]-12 ||
+               !read_bytes(journal,state->checks+state->check_size,12)) goto done;
+            state->check_size+=12;
+        } else if(type==3) {
+            if(length>checkpoint[2]-state->chat_size ||
+               !read_bytes(journal,state->chat+state->chat_size,length)) goto done;
+            state->chat_size+=length;
+        } else if(type==4) {
+            if(length!=16 || !read_bytes(journal,checkpoint,16)) goto done;
+            continue;
+        } else goto done;
+    }
+    if(state->event_size!=checkpoint[0] || state->check_size!=checkpoint[1] ||
+       state->chat_size!=checkpoint[2] || !compressed(0,0,1)) goto done;
+    U32(state->header+1120)=position()-event_start;
+    U32(state->header+1124)=state->event_size;
+    Sha256_Final(&state->event_hash,state->header+1144);
+    {
+        unsigned start=position();
+        U32(state->header+1128)=start;
+        if(!start_compressor() || !compressed(state->checks,state->check_size,1)) goto done;
+        U32(state->header+1132)=position()-start;
+        U32(state->header+1136)=state->check_size;
+        digest(state->checks,state->check_size,state->header+1176);
+    }
+    U32(state->header+1052)=checkpoint[3];
+    U32(state->header+1304)=position();
+    U32(state->header+1308)=0;
+    U32(state->header+1312)=state->chat_size;
+    if(state->chat_size) {
+        unsigned start=position();
+        if(!start_compressor() || !compressed(state->chat,state->chat_size,1)) goto done;
+        U32(state->header+1308)=position()-start;
+    }
+    digest(state->chat?state->chat:(const unsigned char *)"",state->chat_size,state->header+1316);
+    U32(state->header+1056)=1;
+    if(api.SetFilePointer(state->file,0,0,FILE_BEGIN)==INVALID_SET_FILE_POINTER ||
+       !write_bytes(state->file,state->header,HEADER_SIZE) ||
+       !api.FlushFileBuffers(state->file)) goto done;
+    api.CloseHandle(state->file); state->file=INVALID_HANDLE_VALUE;
+    api.CloseHandle(journal); journal=INVALID_HANDLE_VALUE;
+    if(!api.DeleteFileA("native-replay-recovery.journal")) goto done;
+    log_line("Recovered native replay from the last durable checkpoint.");
+    number_line("Recovered through frame ",checkpoint[3]);
+    ok=1;
+done:
+    if(state==r) state=0;
+    if(target!=INVALID_HANDLE_VALUE) api.CloseHandle(target);
+    if(journal!=INVALID_HANDLE_VALUE) api.CloseHandle(journal);
+    if(r) {
+        if(r->file!=0 && r->file!=INVALID_HANDLE_VALUE) api.CloseHandle(r->file);
+        release(r->checks); release(r->chat); release(r->compressor); release(r);
+    }
+    return ok;
+}
+
 
 static unsigned char *utf8(const unsigned char *p,unsigned n,unsigned *size) {
     unsigned i,j=0; unsigned char *out=alloc(n*2+1); if(!out) return 0;
