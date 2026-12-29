@@ -77,7 +77,8 @@ compressed payload in the target replay, rebuilds the three compressed streams,
 writes their hashes and offsets, and writes the completion marker last. Data after
 the last durable checkpoint is discarded. A completed replay whose journal was
 not yet deleted is recognized and the stale journal is removed. An invalid or
-unrecoverable journal is retained and reported; it is never silently overwritten.
+unrecoverable journal, or one recorded by a different executable, is retained and
+reported; it is never silently overwritten.
 
 Playback requires an exact SHA-256 match for the recording executable. A replay
 is tied to the precise RA1 binary that created it; there is no cross-build
