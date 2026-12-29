@@ -360,13 +360,16 @@ static void unmute_audio_after_seek(void) {
     }
 }
 
+void ReplayControls_CleanupStaleSnapshots(void) {
+    if (!ensure_api()) return;
+    cleanup_snapshot_files();
+    wapi.CreateDirectoryA("Replays", 0);
+    wapi.CreateDirectoryA("Replays\\Keyframes", 0);
+}
+
 void ReplayControls_OnInit(void) {
     uint32_t total;
-    if (ensure_api()) {
-        cleanup_snapshot_files();
-        wapi.CreateDirectoryA("Replays", 0);
-        wapi.CreateDirectoryA("Replays\\Keyframes", 0);
-    }
+    ReplayControls_CleanupStaleSnapshots();
     pb_visible = 1;
     pb_paused = 0;
     pb_seeking = 0;
