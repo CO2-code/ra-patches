@@ -638,7 +638,12 @@ int NativeReplay_Bootstrap(void) {
         ini(spawn,"Settings","IsSinglePlayer",value,sizeof(value)); if(truth(value)) goto done;
         ini(spawn,"Settings","ReplayFileOut",request,sizeof(request)); if(!*request) goto done;
     }
-    state=alloc(sizeof(ReplayState)); if(!state) { ok=!playback; goto done; }
+    state=alloc(sizeof(ReplayState));
+    if(!state) {
+        if(playback) replay_rejection_reason="Not enough memory to initialize native replay playback.";
+        ok=!playback;
+        goto done;
+    }
     NativeReplay_ClientRequest=1;
     state->file=INVALID_HANDLE_VALUE;
     state->journal=INVALID_HANDLE_VALUE;
