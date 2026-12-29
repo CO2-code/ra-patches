@@ -240,7 +240,7 @@ static int recover_partial_recording(void) {
     HANDLE journal=INVALID_HANDLE_VALUE,target=INVALID_HANDLE_VALUE;
     ReplayState *r=0;
     unsigned journal_size=0,high=0,path_size=0,record_start=0,checkpoint_end=0;
-    unsigned event_total=0,check_total=0,chat_total=0,checkpoint[4]={0,0,0,0};
+    unsigned event_total=0,check_total=0,chat_total=0,checkpoint[4]={0,0,0,0},last_checkpoint[4]={0,0,0,0};
     unsigned event_start=0,header_size=0,target_size=0,record[2],journal_header[3],type,length;
     unsigned char path[1024],buffer[16384];
     int ok=0;
@@ -252,6 +252,10 @@ static int recover_partial_recording(void) {
        journal_header[2]>journal_size-12) goto done;
     path_size=journal_header[2];
     if(!read_bytes(journal,path,path_size)) goto done;
+    {
+        unsigned i;
+        for(i=0;i<path_size;i++) if(!path[i]) goto done;
+    }
     path[path_size]=0;
     if(!relative((const char *)path)) goto done;
     record_start=12+path_size;
@@ -267,6 +271,7 @@ static int recover_partial_recording(void) {
            U32(header+1108)!=header_size+U32(header+1032)+U32(header+1036) ||
            U32(header+1116)!=U32(header+1108)+U32(header+1112) || !U32(header+1112)) goto done;
         event_start=U32(header+1116);
+        high=0;
         target_size=api.GetFileSize(target,&high);
         if(high || target_size<event_start) goto done;
         if(U32(header+1056)&1) {
@@ -300,20 +305,23 @@ static int recover_partial_recording(void) {
                checkpoint[2]==chat_total && checkpoint[0]<=EVENTS_LIMIT &&
                checkpoint[1]<=CHECKS_LIMIT && checkpoint[2]<=CHAT_LIMIT) {
                 unsigned end=api.SetFilePointer(journal,0,0,FILE_CURRENT);
-                if(end!=INVALID_SET_FILE_POINTER) checkpoint_end=end;
+                if(end!=INVALID_SET_FILE_POINTER) {
+                    checkpoint_end=end;
+                    nr_memcpy(last_checkpoint,checkpoint,16);
+                }
             }
             continue;
         } else break;
         if(api.SetFilePointer(journal,(LONG)length,0,FILE_CURRENT)==INVALID_SET_FILE_POINTER) break;
     }
-    if(!checkpoint_end || !checkpoint[0] || !checkpoint[1]) goto done;
+    if(!checkpoint_end || !last_checkpoint[0] || !last_checkpoint[1]) goto done;
     r->file=target; target=INVALID_HANDLE_VALUE;
     r->journal=INVALID_HANDLE_VALUE;
     r->compressor=alloc(sizeof(tdefl_compressor));
-    r->checks=alloc(checkpoint[1]);
-    r->chat=checkpoint[2]?alloc(checkpoint[2]):0;
-    if(!r->compressor || !r->checks || (checkpoint[2]&&!r->chat)) goto done;
-    r->check_cap=checkpoint[1]; r->chat_cap=checkpoint[2];
+    r->checks=alloc(last_checkpoint[1]);
+    r->chat=last_checkpoint[2]?alloc(last_checkpoint[2]):0;
+    if(!r->compressor || !r->checks || (last_checkpoint[2]&&!r->chat)) goto done;
+    r->check_cap=last_checkpoint[1]; r->chat_cap=last_checkpoint[2];
     state=r;
     if(api.SetFilePointer(state->file,(LONG)event_start,0,FILE_BEGIN)==INVALID_SET_FILE_POINTER ||
        !api.SetEndOfFile(state->file) || !start_compressor()) goto done;
@@ -325,7 +333,7 @@ static int recover_partial_recording(void) {
         if(current==INVALID_SET_FILE_POINTER || !read_bytes(journal,record,8)) goto done;
         type=record[0]; length=record[1];
         if(type==1) {
-            if(length>checkpoint[0]-state->event_size) goto done;
+            if(length>last_checkpoint[0]-state->event_size) goto done;
             while(consumed<length) {
                 unsigned take=length-consumed;
                 if(take>sizeof(buffer)) take=sizeof(buffer);
@@ -334,11 +342,11 @@ static int recover_partial_recording(void) {
                 state->event_size+=take; consumed+=take;
             }
         } else if(type==2) {
-            if(length!=12 || state->check_size>checkpoint[1]-12 ||
+            if(length!=12 || state->check_size>last_checkpoint[1]-12 ||
                !read_bytes(journal,state->checks+state->check_size,12)) goto done;
             state->check_size+=12;
         } else if(type==3) {
-            if(length>checkpoint[2]-state->chat_size ||
+            if(length>last_checkpoint[2]-state->chat_size ||
                !read_bytes(journal,state->chat+state->chat_size,length)) goto done;
             state->chat_size+=length;
         } else if(type==4) {
@@ -346,8 +354,8 @@ static int recover_partial_recording(void) {
             continue;
         } else goto done;
     }
-    if(state->event_size!=checkpoint[0] || state->check_size!=checkpoint[1] ||
-       state->chat_size!=checkpoint[2] || !compressed(0,0,1)) goto done;
+    if(state->event_size!=last_checkpoint[0] || state->check_size!=last_checkpoint[1] ||
+       state->chat_size!=last_checkpoint[2] || !compressed(0,0,1)) goto done;
     U32(state->header+1120)=position()-event_start;
     U32(state->header+1124)=state->event_size;
     Sha256_Final(&state->event_hash,state->header+1144);
@@ -359,7 +367,7 @@ static int recover_partial_recording(void) {
         U32(state->header+1136)=state->check_size;
         digest(state->checks,state->check_size,state->header+1176);
     }
-    U32(state->header+1052)=checkpoint[3];
+    U32(state->header+1052)=last_checkpoint[3];
     U32(state->header+1304)=position();
     U32(state->header+1308)=0;
     U32(state->header+1312)=state->chat_size;
@@ -377,7 +385,7 @@ static int recover_partial_recording(void) {
     api.CloseHandle(journal); journal=INVALID_HANDLE_VALUE;
     if(!api.DeleteFileA("native-replay-recovery.journal")) goto done;
     log_line("Recovered native replay from the last durable checkpoint.");
-    number_line("Recovered through frame ",checkpoint[3]);
+    number_line("Recovered through frame ",last_checkpoint[3]);
     ok=1;
 done:
     if(state==r) state=0;
@@ -541,7 +549,13 @@ done:
 
 int NativeReplay_Bootstrap(void) {
     unsigned size; unsigned char *spawn; char request[1024],value[64]; int playback=0,ok=1;
+    int recovery;
     if(!initialize_api()) return 0;
+    recovery=recover_partial_recording();
+    if(recovery<0) {
+        log_line("An interrupted native replay could not be recovered; its journal was preserved.");
+        show_replay_message("An interrupted RA1 replay could not be recovered automatically. The recovery journal was preserved; see replay-native.log.");
+    }
     spawn=read_path("spawn.ini",&size,SETUP_LIMIT); if(!spawn) return 1;
     replay_engine_mismatch=0; replay_mismatch_frame=0;
     read_replay_options(spawn);
