@@ -927,7 +927,7 @@ static void capture_snapshot_here(uint32_t frame) {
     pb_saving_snap = 1;
     if (!pb_watcom_save_game(save_slot, "RARPKEYFRAME")) {
         pb_saving_snap = 0;
-        if (snapshot_file_owned(root_path)) wapi.DeleteFileA(root_path);
+        wapi.DeleteFileA(root_path);
         if (snap->do_list) {
             wapi.HeapFree(proc_heap, 0, snap->do_list);
             snap->do_list = 0;
