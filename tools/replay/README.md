@@ -48,7 +48,7 @@ validates playback and compares frame/RNG/CRC samples. Version-3 recordings also
 store accepted incoming chat and the local player's displayed messages with their
 frame, sender and color; playback restores those messages without network traffic.
 Recording writes are also copied to `native-replay-recovery.journal`. The journal
-stores raw event, check and chat records and flushes a recovery checkpoint every
+stores raw event, check and chat records and flushes a recovery checkpoint after
 the first complete frame and then every 300 frames. On the next game startup, an
 interrupted recording is rebuilt from the last durable checkpoint; at most the
 frames since that checkpoint are lost.
