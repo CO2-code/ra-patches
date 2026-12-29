@@ -766,7 +766,16 @@ int NativeReplay_Frame(unsigned frame,unsigned seed,unsigned crc) {
     } else if(NativeReplay_ModeValue==2) {
         if(state->check_pos==state->check_size) return 0;
         if(nr_memcmp(sample,state->checks+state->check_pos,12)) {
-            state->failed=1; replay_mismatch_frame=frame; number_line("Native replay state mismatch at frame ",frame); return 0;
+            const unsigned char *expected=state->checks+state->check_pos;
+            state->failed=1;
+            replay_mismatch_frame=frame;
+            number_line("Native replay state mismatch at frame ",frame);
+            number_line("Expected frame: ",U32(expected));
+            number_line("Expected RNG seed: ",U32(expected+4));
+            number_line("Actual RNG seed: ",seed);
+            number_line("Expected CRC: ",U32(expected+8));
+            number_line("Actual CRC: ",crc);
+            return 0;
         }
         state->check_pos+=12; state->last_frame=frame;
     }
@@ -809,7 +818,7 @@ int NativeReplay_Close(void) {
         ok=!state->failed && state->check_pos==state->check_size;
         log_line(ok?"Native replay playback: all frame/RNG/CRC samples match.":"Native replay playback ended before all samples matched.");
         number_line("Matched frame/RNG/CRC samples: ",state->check_pos/12);
-        if(state->failed) show_replay_message("Replay playback stopped because the game state diverged from the recording. See replay-native.log for the frame number.");
+        if(state->failed) show_replay_message("Replay playback stopped because the game state diverged from the recording. The first mismatch frame and expected/actual RNG and CRC values are in replay-native.log.");
     }
     if(NativeReplay_ModeValue==1 && state->journal!=INVALID_HANDLE_VALUE) {
         api.FlushFileBuffers(state->journal);
