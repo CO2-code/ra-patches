@@ -66,7 +66,8 @@ bar, pause/resume, speed adjustment, frame stepping and seeking. Replay keyframe
 are stored under `Replays/Keyframes`, moved into a free `SAVEGAME.900+` slot only
 while restoring, and removed on viewer close or the next game startup. Existing
 user save slots are checked before use; cleanup deletes only files carrying the
-replay-keyframe description marker. `spectators-func.c` draws live player-stat cards. The Oil Pump gameplay patch is opt-in through `[Settings] EnableOilPumps=Yes` in
+replay-keyframe description marker. `spectators-func.c` draws live player-stat cards with destroyed-building totals,
+separate vehicle/infantry/vessel/aircraft counts, and standing/destroyed building counts. The Oil Pump gameplay patch is opt-in through `[Settings] EnableOilPumps=Yes` in
 `spawn.ini`. The original setting is stored in the replay and restored for playback,
 so both sides use the same rules. When enabled, Oil Pumps pay income and give a
 one-time capture bonus; the patch respects the map's existing `Capturable` rule and
