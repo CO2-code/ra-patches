@@ -52,8 +52,9 @@ stores raw event, check and chat records and flushes a recovery checkpoint after
 the first complete frame and then every 300 frames. On the next game startup, an
 interrupted recording is rebuilt from the last durable checkpoint; at most the
 frames since that checkpoint are lost.
-Successful finalization removes the journal. An unrecoverable journal is preserved
-and reported rather than overwritten. Version-2 recordings remain readable.
+Successful finalization removes the journal. Recovery requires the exact recording
+executable; an unrecoverable journal or one from another build is preserved and
+reported rather than overwritten. Version-2 recordings remain readable.
 `replay-native-hooks.asm` bridges Watcom
 register calls to cdecl, redirects only the recording object, and runs the world-state
 exporter during playback outside fast-seek intervals.
