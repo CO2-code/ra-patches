@@ -11,13 +11,13 @@
 //   +--------------------------------+
 //   | SoulTaker              8717 $  |
 //   | 0 Enemies Killed               |
-//   | 5 Units Alive                  |
-//   | 3 Buildings                    |
+//   | V 2 I 1 S 0 A 2                |
+//   | B 3 (-1)                       |
 //   +--------------------------------+
 //
-// Units Alive    = vehicles + infantry + vessels + aircraft currently on the map
-// Buildings      = structures currently standing
-// Enemies Killed = units destroyed so far (same four unit types)
+// Unit breakdown = vehicles, infantry, vessels and aircraft currently on the map
+// Buildings      = structures standing, with destroyed buildings in parentheses
+// Enemies Killed = units and buildings destroyed so far
 // Money          = Credits + Tiberium, the sum the engine uses in
 //                  HouseClass::Available_Money (EA source: HOUSE.CPP)
 //
