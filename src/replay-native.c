@@ -200,6 +200,36 @@ static int compressed(const void *p,unsigned n,int finish) {
     return finish?s==TDEFL_STATUS_DONE:s==TDEFL_STATUS_OKAY;
 }
 static unsigned position(void) { return api.SetFilePointer(state->file,0,0,FILE_CURRENT); }
+static int journal_record(unsigned type,const void *data,unsigned size) {
+    unsigned record[2];
+    if(!state || state->journal==INVALID_HANDLE_VALUE) return 0;
+    record[0]=type; record[1]=size;
+    return write_bytes(state->journal,record,8) && (!size || write_bytes(state->journal,data,size));
+}
+static int journal_open(const char *target) {
+    unsigned header[3],n=bounded_length(target,1024);
+    if(!n || n>=1024) return 0;
+    state->journal=api.CreateFileA("native-replay-recovery.journal",GENERIC_READ|GENERIC_WRITE,0,0,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,0);
+    if(state->journal==INVALID_HANDLE_VALUE) return 0;
+    header[0]=0x314A4152; header[1]=1; header[2]=n;
+    if(!write_bytes(state->journal,header,12) || !write_bytes(state->journal,target,n) ||
+       !api.FlushFileBuffers(state->journal)) {
+        api.CloseHandle(state->journal);
+        state->journal=INVALID_HANDLE_VALUE;
+        api.DeleteFileA("native-replay-recovery.journal");
+        return 0;
+    }
+    return 1;
+}
+static int journal_checkpoint(unsigned frame) {
+    unsigned checkpoint[4];
+    checkpoint[0]=state->event_size;
+    checkpoint[1]=state->check_size;
+    checkpoint[2]=state->chat_size;
+    checkpoint[3]=frame;
+    return journal_record(4,checkpoint,16) && api.FlushFileBuffers(state->journal);
+}
+
 static unsigned char *utf8(const unsigned char *p,unsigned n,unsigned *size) {
     unsigned i,j=0; unsigned char *out=alloc(n*2+1); if(!out) return 0;
     for(i=0;i<n;i++) { if(p[i]<128) out[j++]=p[i]; else { out[j++]=0xc0|(p[i]>>6); out[j++]=0x80|(p[i]&63); } }
@@ -258,8 +288,14 @@ static int record_setup(unsigned char *spawn,unsigned spawn_size,const char *out
     start=position(); api.SetFilePointer(state->file,0,0,FILE_BEGIN);
     if(!write_bytes(state->file,state->header,HEADER_SIZE)) goto done;
     api.SetFilePointer(state->file,start,0,FILE_BEGIN);
+    if(!journal_open(out)) goto done;
     Sha256_Init(&state->event_hash); NativeReplay_ModeValue=1; ok=1;
 done:
+    if(!ok && state->journal!=INVALID_HANDLE_VALUE) {
+        api.CloseHandle(state->journal);
+        state->journal=INVALID_HANDLE_VALUE;
+        api.DeleteFileA("native-replay-recovery.journal");
+    }
     release(front); release(map); return ok;
 }
 static int span(unsigned off,unsigned n,unsigned total) { return off<=total && n<=total-off; }
@@ -359,6 +395,7 @@ int NativeReplay_Bootstrap(void) {
     state=alloc(sizeof(ReplayState)); if(!state) { ok=!playback; goto done; }
     NativeReplay_ClientRequest=1;
     state->file=INVALID_HANDLE_VALUE;
+    state->journal=INVALID_HANDLE_VALUE;
     ok=playback?playback_setup(request):record_setup(spawn,size,request);
     if(ok) {
         log_line(playback?"Native replay playback prepared.":"Native replay recording prepared.");
@@ -389,7 +426,7 @@ int NativeReplay_Read(void *out,unsigned n) {
 }
 int NativeReplay_Write(const void *p,unsigned n) {
     if(!state||state->closed||state->failed||NativeReplay_ModeValue!=1) return 0;
-    if(n>EVENTS_LIMIT-state->event_size || !compressed(p,n,0)) { state->failed=1; return 0; }
+    if(n>EVENTS_LIMIT-state->event_size || !journal_record(1,p,n) || !compressed(p,n,0)) { state->failed=1; return 0; }
     /* Save_Recording_Values runs after all spawner settings, before scenario RNG. */
     if(!state->event_size) U32(state->header+20)=*(unsigned *)0x680654;
     Sha256_Update(&state->event_hash,p,n); state->event_size+=n; return n;
@@ -431,6 +468,7 @@ int NativeReplay_RecordChat(const char *nickname,const char *text,unsigned color
     p=state->chat+state->chat_size; U32(p)=frame; p[4]=(unsigned char)color; p[5]=(unsigned char)nick_len;
     p[6]=(unsigned char)text_len; p[7]=(unsigned char)(text_len>>8);
     nr_memcpy(p+8,nickname,nick_len); nr_memcpy(p+8+nick_len,text,text_len);
+    if(!journal_record(3,p,needed)) { state->failed=1; return 0; }
     state->chat_size+=needed; return 1;
 }
 void NativeReplay_ChatFrame(unsigned frame) {
@@ -465,6 +503,11 @@ int NativeReplay_Frame(unsigned frame,unsigned seed,unsigned crc) {
             state->checks=p; state->check_cap=cap;
         }
         nr_memcpy(state->checks+state->check_size,sample,12); state->check_size+=12; state->last_frame=frame;
+        if(!journal_record(2,sample,12) || ((frame%300u)==0u && !journal_checkpoint(frame))) {
+            state->failed=1;
+            log_line("Native replay recovery journal write failed.");
+            return 1;
+        }
     } else if(NativeReplay_ModeValue==2) {
         if(state->check_pos==state->check_size) return 0;
         if(nr_memcmp(sample,state->checks+state->check_pos,12)) {
@@ -505,6 +548,12 @@ int NativeReplay_Close(void) {
         log_line(ok?"Native replay playback: all frame/RNG/CRC samples match.":"Native replay playback ended before all samples matched.");
         number_line("Matched frame/RNG/CRC samples: ",state->check_pos/12);
         if(state->failed) show_replay_message("Replay playback stopped because the game state diverged from the recording. See replay-native.log for the frame number.");
+    }
+    if(NativeReplay_ModeValue==1 && state->journal!=INVALID_HANDLE_VALUE) {
+        api.FlushFileBuffers(state->journal);
+        api.CloseHandle(state->journal);
+        state->journal=INVALID_HANDLE_VALUE;
+        if(ok) api.DeleteFileA("native-replay-recovery.journal");
     }
     if(NativeReplay_ModeValue==2) ReplayControls_OnClose();
     release(state->events); release(state->checks); release(state->chat); release(state->compressor);
