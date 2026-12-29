@@ -83,7 +83,6 @@ typedef struct
 static int *Stats_GetHouse(int slot);
 static int *Stats_GetPlayerRemap(int *house);
 static int Stats_GetTotals(int *typePointer);
-static int Stats_UnitsAlive(int *house);
 static int Stats_UnitsKilled(int *house);
 static int Stats_Fits(int players, int rows, int pitch, int available);
 static void Stats_FillRect(StatsViewPort *vp, int x, int y, int w, int h, uint8_t color);
@@ -153,9 +152,13 @@ void DrawLiveStats()
 
         char *playerName = (void *)house + HC_PLAYER_NAME;
         int money = *(int *)((void *)house + HC_Credits) + *(int *)((void *)house + HC_Tiberium);
-        int alive = Stats_UnitsAlive(house);
-        int killed = Stats_UnitsKilled(house);
+        int vehicles = *(int *)((void *)house + HC_CurrentUnitCount);
+        int infantry = *(int *)((void *)house + HC_CurrentInfantryCount);
+        int vessels = *(int *)((void *)house + HC_CurrentVesselCount);
+        int aircraft = *(int *)((void *)house + HC_CurrentAircraftCount);
         int buildings = *(int *)((void *)house + HC_CurrentBuildingCount);
+        int buildingsKilled = *(int *)((void *)house + HC_BUILDINGS_KILLED);
+        int killed = Stats_UnitsKilled(house);
 
         Fancy_Text_Print(playerName, textLeft, y, remap, TEXT_BACK, PRINT_LEFT);
         Fancy_Text_Print("%d $", textRight, y, remap, TEXT_BACK, PRINT_RIGHT, money);
@@ -163,14 +166,16 @@ void DrawLiveStats()
         if (compact)
         {
             // The font is ~7.7px per character, so the words don't fit on one line.
-            Fancy_Text_Print("K %d  U %d  B %d", textLeft, y + pitch, remap, TEXT_BACK, PRINT_LEFT,
-                             killed, alive, buildings);
+            Fancy_Text_Print("K%d V%d I%d S%d A%d", textLeft, y + pitch, remap, TEXT_BACK, PRINT_LEFT,
+                             killed, vehicles, infantry, vessels, aircraft);
         }
         else
         {
             Fancy_Text_Print("%d Enemies Killed", textLeft, y + pitch, remap, TEXT_BACK, PRINT_LEFT, killed);
-            Fancy_Text_Print("%d Units Alive", textLeft, y + pitch * 2, remap, TEXT_BACK, PRINT_LEFT, alive);
-            Fancy_Text_Print("%d Buildings", textLeft, y + pitch * 3, remap, TEXT_BACK, PRINT_LEFT, buildings);
+            Fancy_Text_Print("V %d I %d S %d A %d", textLeft, y + pitch * 2, remap, TEXT_BACK, PRINT_LEFT,
+                             vehicles, infantry, vessels, aircraft);
+            Fancy_Text_Print("B %d (-%d)", textLeft, y + pitch * 3, remap, TEXT_BACK, PRINT_LEFT,
+                             buildings, buildingsKilled);
         }
 
         y += cardH + CARD_GAP;
@@ -201,22 +206,14 @@ static int *Stats_GetHouse(int slot)
     return house;
 }
 
-// Units currently alive on the map: vehicles + infantry + vessels + aircraft.
-static int Stats_UnitsAlive(int *house)
-{
-    return *(int *)((void *)house + HC_CurrentUnitCount)
-         + *(int *)((void *)house + HC_CurrentInfantryCount)
-         + *(int *)((void *)house + HC_CurrentVesselCount)
-         + *(int *)((void *)house + HC_CurrentAircraftCount);
-}
-
 // Units this house has destroyed: vehicles + infantry + vessels + aircraft.
 static int Stats_UnitsKilled(int *house)
 {
     return Stats_GetTotals((void *)house + HC_UNITS_KILLED)
          + Stats_GetTotals((void *)house + HC_INFANTRY_KILLED)
          + Stats_GetTotals((void *)house + HC_VESSELS_KILLED)
-         + Stats_GetTotals((void *)house + HC_PLANES_KILLED);
+         + Stats_GetTotals((void *)house + HC_PLANES_KILLED)
+         + *(int *)((void *)house + HC_BUILDINGS_KILLED);
 }
 
 static int Stats_GetTotals(int *typePointer)
