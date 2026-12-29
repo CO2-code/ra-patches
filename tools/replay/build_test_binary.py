@@ -128,7 +128,7 @@ def build(source, output, trace=False, native=True):
             obj = work / f"{name}.o"
             defines = (["-DREPLAY_NATIVE"] if native else []) + (["-DREPLAY_TRACE"] if trace else [])
             subprocess.run(["nasm", "-f", "elf", *defines, "-I", str(ROOT / "inc") + "/",
-                            "-o", str(obj), str(asm)], check=True)
+                            "-I", str(ROOT) + "/", "-o", str(obj), str(asm)], check=True)
             objects.append(str(obj))
         if native:
             for name, c in [("native", ROOT / "src/replay-native.c"),
