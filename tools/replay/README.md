@@ -49,8 +49,9 @@ store accepted incoming chat and the local player's displayed messages with thei
 frame, sender and color; playback restores those messages without network traffic.
 Recording writes are also copied to `native-replay-recovery.journal`. The journal
 stores raw event, check and chat records and flushes a recovery checkpoint every
-300 frames. On the next game startup, an interrupted recording is rebuilt from the
-last durable checkpoint; at most the frames since that checkpoint are lost.
+the first complete frame and then every 300 frames. On the next game startup, an
+interrupted recording is rebuilt from the last durable checkpoint; at most the
+frames since that checkpoint are lost.
 Successful finalization removes the journal. An unrecoverable journal is preserved
 and reported rather than overwritten. Version-2 recordings remain readable.
 `replay-native-hooks.asm` bridges Watcom
