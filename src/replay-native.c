@@ -309,6 +309,10 @@ static int recover_partial_recording(void) {
             api.CloseHandle(journal); journal=INVALID_HANDLE_VALUE;
             return api.DeleteFileA("native-replay-recovery.journal")?1:-1;
         }
+        if(!engine_hash(executable_hash) || nr_memcmp(executable_hash,header+1208,32)) {
+            log_line("Interrupted replay recovery requires the original recording executable.");
+            goto done;
+        }
         r=alloc(sizeof(ReplayState));
         if(!r) goto done;
         nr_memcpy(r->header,header,HEADER_SIZE);
