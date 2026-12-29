@@ -377,10 +377,16 @@ static int recover_partial_recording(void) {
         U32(state->header+1308)=position()-start;
     }
     digest(state->chat?state->chat:(const unsigned char *)"",state->chat_size,state->header+1316);
-    U32(state->header+1056)=1;
+    U32(state->header+1056)=0;
     if(api.SetFilePointer(state->file,0,0,FILE_BEGIN)==INVALID_SET_FILE_POINTER ||
        !write_bytes(state->file,state->header,HEADER_SIZE) ||
        !api.FlushFileBuffers(state->file)) goto done;
+    {
+        unsigned complete=1;
+        if(api.SetFilePointer(state->file,1056,0,FILE_BEGIN)==INVALID_SET_FILE_POINTER ||
+           !write_bytes(state->file,&complete,4) ||
+           !api.FlushFileBuffers(state->file)) goto done;
+    }
     api.CloseHandle(state->file); state->file=INVALID_HANDLE_VALUE;
     api.CloseHandle(journal); journal=INVALID_HANDLE_VALUE;
     if(!api.DeleteFileA("native-replay-recovery.journal")) goto done;
@@ -712,10 +718,17 @@ int NativeReplay_Close(void) {
             U32(state->header+1308)=position()-start;
         }
         digest(state->chat?state->chat:(const unsigned char *)"",state->chat_size,state->header+1316);
-        U32(state->header+1056)=ok?1:0;
-        api.SetFilePointer(state->file,0,0,FILE_BEGIN);
-        ok=write_bytes(state->file,state->header,HEADER_SIZE)&&ok;
-        api.FlushFileBuffers(state->file); api.CloseHandle(state->file);
+        U32(state->header+1056)=0;
+        if(api.SetFilePointer(state->file,0,0,FILE_BEGIN)==INVALID_SET_FILE_POINTER ||
+           !write_bytes(state->file,state->header,HEADER_SIZE) ||
+           !api.FlushFileBuffers(state->file)) ok=0;
+        if(ok) {
+            unsigned complete=1;
+            if(api.SetFilePointer(state->file,1056,0,FILE_BEGIN)==INVALID_SET_FILE_POINTER ||
+               !write_bytes(state->file,&complete,4) ||
+               !api.FlushFileBuffers(state->file)) ok=0;
+        }
+        api.CloseHandle(state->file);
         log_line(ok?"Native replay recording finalized.":"Native replay recording incomplete.");
         number_line("Recorded frame/RNG/CRC samples: ",state->check_size/12);
     } else {
