@@ -900,6 +900,7 @@ static void capture_snapshot_here(uint32_t frame) {
     nr_memcpy(snap->destruct_frames, HouseDestructFrames, sizeof(snap->destruct_frames));
 
     do_count = *(volatile uint32_t *)ADDR_DOLIST_COUNT;
+    if (do_count > DOLIST_CAP) return;
     do_head  = *(volatile uint32_t *)ADDR_DOLIST_HEAD;
     snap->do_count = do_count;
     snap->do_head  = do_head;
@@ -965,6 +966,7 @@ static int restore_snapshot_slot(int slot_idx) {
     format_savegame_name(root_path, snap->save_slot);
     format_snapshot_path(snapshot_path, slot_idx);
     if (snap->file_in_root) {
+        if (!snapshot_file_owned(root_path)) return 0;
         save_slot = snap->save_slot;
     } else {
         save_slot = reserve_snapshot_slot();
