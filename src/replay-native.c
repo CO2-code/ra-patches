@@ -230,7 +230,8 @@ static int journal_checkpoint(unsigned frame) {
     checkpoint[1]=state->check_size;
     checkpoint[2]=state->chat_size;
     checkpoint[3]=frame;
-    if(!journal_record(4,checkpoint,16) || !api.FlushFileBuffers(state->journal)) return 0;
+    if(!journal_record(4,checkpoint,16) || !api.FlushFileBuffers(state->journal) ||
+       !journal_record(5,&frame,4) || !api.FlushFileBuffers(state->journal)) return 0;
     state->journal_checkpoint_frame=frame;
     state->journal_checkpointed=1;
     return 1;
@@ -244,10 +245,10 @@ static int recover_partial_recording(void) {
     HANDLE journal=INVALID_HANDLE_VALUE,target=INVALID_HANDLE_VALUE;
     ReplayState *r=0;
     unsigned journal_size=0,high=0,path_size=0,record_start=0,checkpoint_end=0;
-    unsigned event_total=0,check_total=0,chat_total=0,checkpoint[4]={0,0,0,0},last_checkpoint[4]={0,0,0,0};
+    unsigned event_total=0,check_total=0,chat_total=0,checkpoint[4]={0,0,0,0},pending_checkpoint[4]={0,0,0,0},last_checkpoint[4]={0,0,0,0};
     unsigned event_start=0,header_size=0,target_size=0,record[2],journal_header[3],type,length;
     unsigned char path[1024],buffer[16384];
-    int ok=0;
+    int ok=0,pending=0;
     journal=api.CreateFileA("native-replay-recovery.journal",GENERIC_READ,FILE_SHARE_READ,0,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,0);
     if(journal==INVALID_HANDLE_VALUE) return 0;
     journal_size=api.GetFileSize(journal,&high);
@@ -294,25 +295,35 @@ static int recover_partial_recording(void) {
         type=record[0]; length=record[1];
         if(length>journal_size-current-8) break;
         if(type==1) {
+            pending=0;
             if(length>EVENTS_LIMIT-event_total) break;
             event_total+=length;
         } else if(type==2) {
+            pending=0;
             if(length!=12 || check_total>CHECKS_LIMIT-12) break;
             check_total+=12;
         } else if(type==3) {
+            pending=0;
             if(length<8 || length>CHAT_LIMIT-chat_total) break;
             chat_total+=length;
         } else if(type==4) {
             if(length!=16 || !read_bytes(journal,checkpoint,16)) break;
-            if(checkpoint[0]==event_total && checkpoint[1]==check_total &&
-               checkpoint[2]==chat_total && checkpoint[0]<=EVENTS_LIMIT &&
-               checkpoint[1]<=CHECKS_LIMIT && checkpoint[2]<=CHAT_LIMIT) {
+            pending=checkpoint[0]==event_total && checkpoint[1]==check_total &&
+                    checkpoint[2]==chat_total && checkpoint[0]<=EVENTS_LIMIT &&
+                    checkpoint[1]<=CHECKS_LIMIT && checkpoint[2]<=CHAT_LIMIT;
+            if(pending) nr_memcpy(pending_checkpoint,checkpoint,16);
+            continue;
+        } else if(type==5) {
+            unsigned committed_frame;
+            if(length!=4 || !read_bytes(journal,&committed_frame,4)) break;
+            if(pending && committed_frame==pending_checkpoint[3]) {
                 unsigned end=api.SetFilePointer(journal,0,0,FILE_CURRENT);
                 if(end!=INVALID_SET_FILE_POINTER) {
                     checkpoint_end=end;
-                    nr_memcpy(last_checkpoint,checkpoint,16);
+                    nr_memcpy(last_checkpoint,pending_checkpoint,16);
                 }
             }
+            pending=0;
             continue;
         } else break;
         if(api.SetFilePointer(journal,(LONG)length,0,FILE_CURRENT)==INVALID_SET_FILE_POINTER) break;
@@ -354,6 +365,10 @@ static int recover_partial_recording(void) {
             state->chat_size+=length;
         } else if(type==4) {
             if(length!=16 || !read_bytes(journal,checkpoint,16)) goto done;
+            continue;
+        } else if(type==5) {
+            unsigned committed_frame;
+            if(length!=4 || !read_bytes(journal,&committed_frame,4)) goto done;
             continue;
         } else goto done;
     }
