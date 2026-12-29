@@ -3,6 +3,7 @@
 %include "macros/datatypes.inc"
 
 cextern NativeReplay_ModeValue
+cextern NativeReplay_Close
 cextern NativeReplay_IsAtEnd
 cextern recording_mode
 cextern recording_file
@@ -182,6 +183,14 @@ hack 0x005379DB, 0x005379E1
 hack 0x00538704, 0x0053870E
     cmp dword [pb_restoring_snap], 0
     jne .force_mp_load
+    cmp dword [NativeReplay_ModeValue], 1
+    jne .check_mp_load
+    pushad
+    call NativeReplay_Close
+    mov dword [NativeReplay_ModeValue], 0
+    and byte [recording_mode], 0xFE
+    popad
+.check_mp_load:
     test ecx, ecx
     je 0x00538713
 .force_mp_load:
