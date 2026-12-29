@@ -9,7 +9,7 @@ VIRT_ALIGNMENT  ?= 0x1000
 
 IMPORT          ?= 1 0x1E6000 6167
 
-INCLUDES        ?= -Iinc/ -I../shared/inc/
+INCLUDES        ?= -I./ -Iinc/ -I../shared/inc/
 
 LIBS            ?=
 OBJS            ?= \
@@ -37,6 +37,13 @@ OBJS            ?= \
 	src/print_dolist.o \
 	src/print_dolist_func.o \
 	src/replay.o \
+	src/replay_sidebar.o \
+	src/replay-native.o \
+	src/worldstate-export.o \
+	src/replay-native-hooks.o \
+	src/replay-controls.o \
+	src/replay-controls-hooks.o \
+	src/vendor/miniz/miniz.o \
 	src/auto-resign-func.o \
 	src/buildingtypeclass_width_crash_fix.o \
 	src/out_of_sync-func.o \
@@ -78,6 +85,8 @@ OBJS            ?= \
 	src/localise_draw_strings.o \
 	src/movie_loading.o \
 	src/auto-resign.o \
+	src/oil_pump.o \
+	src/oil_pump-func.o \
 	src/short_game.o \
 	src/engi_q_freeze_fix.o \
 	src/extra_theaters.o \
@@ -161,9 +170,20 @@ pure-$(GAME).exe: .dump-.import-.pure-$(GAME).exe
 
 include ./generic.mk
 
+src/spectator.o: src/spectator-shared.asm
+
+NFLAGS += -DREPLAY_NATIVE
+
 #CFLAGS          += -mpush-args -mno-accumulate-outgoing-args -mno-stack-arg-probe -O0
 CFLAGS          += -mno-sse -mno-sse2
 WFLAGS          += -Ires/ -I../shared/res/
+
+# GCC turns simple fill loops into memset calls at -O2 and higher. There is no
+# C runtime to link here, so keep the loops as loops.
+src/spectators-func.o src/worldstate-export.o src/oil_pump-func.o src/replay-native.o src/replay-controls.o src/vendor/miniz/miniz.o: CFLAGS += -fno-tree-loop-distribute-patterns
+
+# These modules use private cdecl memory helpers, not Watcom's game CRT.
+src/replay-native.o src/replay-controls.o src/vendor/miniz/miniz.o: CFLAGS += -ffreestanding -fno-builtin -fno-strict-aliasing -fno-stack-protector -fno-asynchronous-unwind-tables -mno-stack-arg-probe -DNDEBUG -DMINIZ_NO_STDIO -DMINIZ_NO_ARCHIVE_APIS -DMINIZ_NO_ZLIB_APIS -DMINIZ_NO_MALLOC -Dmemcpy=nr_memcpy -Dmemset=nr_memset -Dmemmove=nr_memmove -Dmemcmp=nr_memcmp -Dstrlen=nr_strlen -include src/replay-native.h
 
 ifdef WWDEBUG
     CFLAGS += -D WWDEBUG
