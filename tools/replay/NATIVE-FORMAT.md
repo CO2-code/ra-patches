@@ -51,6 +51,31 @@ events, 64 MiB checks, 64 MiB raw chat, 512 MiB entire file. Files must be final
 correctly hashed and built for the installed executable. Native event type,
 house, count and per-frame bounds are checked before execution.
 
+
+## Interrupted recording journal
+
+While recording, the game also writes `native-replay-recovery.journal` beside
+the replay output. Its header is three little-endian uint32 values: magic
+`RAJ1` (0x314A4152), journal version 1, and UTF-8 target-path byte length,
+followed by the relative target path.
+
+Each record has a uint32 type and uint32 payload length, followed by its payload:
+
+| Type | Payload |
+| --- | --- |
+| 1 | Raw native event bytes |
+| 2 | One 12-byte frame/RNG/CRC sample |
+| 3 | One encoded chat record |
+| 4 | Four uint32 values: cumulative event bytes, check bytes, chat bytes, and frame |
+
+A type-4 checkpoint is flushed to disk every 300 frames. On the next game startup,
+the recorder scans for the last complete checkpoint, truncates the incomplete
+compressed payload in the target replay, rebuilds the three compressed streams,
+writes their hashes and offsets, and writes the completion marker last. Data after
+the last durable checkpoint is discarded. A completed replay whose journal was
+not yet deleted is recognized and the stale journal is removed. An invalid or
+unrecoverable journal is retained and reported; it is never silently overwritten.
+
 The metadata schema and RA1 event ABI have independent versions. Keeping a
 client-readable envelope does not imply command-stream compatibility with YR,
 unmodified Westwood recordings, CO2's rebuilt C++ executable, or the retired
