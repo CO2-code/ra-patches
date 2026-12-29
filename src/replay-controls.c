@@ -107,6 +107,11 @@ typedef struct {
     HANDLE  (WINAPI *GetProcessHeap)(void);
     LPVOID  (WINAPI *HeapAlloc)(HANDLE, DWORD, SIZE_T);
     BOOL    (WINAPI *HeapFree)(HANDLE, DWORD, LPVOID);
+    HANDLE  (WINAPI *CreateFileA)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
+    BOOL    (WINAPI *ReadFile)(HANDLE, LPVOID, DWORD, LPDWORD, LPOVERLAPPED);
+    BOOL    (WINAPI *CloseHandle)(HANDLE);
+    BOOL    (WINAPI *CreateDirectoryA)(LPCSTR, LPSECURITY_ATTRIBUTES);
+    BOOL    (WINAPI *MoveFileA)(LPCSTR, LPCSTR);
     BOOL    (WINAPI *DeleteFileA)(LPCSTR);
     DWORD   (WINAPI *GetTickCount)(void);
     void    (WINAPI *Sleep)(DWORD);
@@ -114,6 +119,7 @@ typedef struct {
 
 typedef struct {
     uint32_t frame;
+    int save_slot;
     uint32_t event_pos;
     uint32_t check_pos;
     uint32_t last_frame;
@@ -244,11 +250,18 @@ static int ensure_api(void) {
     wapi.GetProcessHeap = (void *)wapi.GetProcAddress(k, "GetProcessHeap");
     wapi.HeapAlloc      = (void *)wapi.GetProcAddress(k, "HeapAlloc");
     wapi.HeapFree       = (void *)wapi.GetProcAddress(k, "HeapFree");
+    wapi.CreateFileA    = (void *)wapi.GetProcAddress(k, "CreateFileA");
+    wapi.ReadFile       = (void *)wapi.GetProcAddress(k, "ReadFile");
+    wapi.CloseHandle    = (void *)wapi.GetProcAddress(k, "CloseHandle");
+    wapi.CreateDirectoryA = (void *)wapi.GetProcAddress(k, "CreateDirectoryA");
+    wapi.MoveFileA      = (void *)wapi.GetProcAddress(k, "MoveFileA");
     wapi.DeleteFileA    = (void *)wapi.GetProcAddress(k, "DeleteFileA");
     wapi.GetTickCount   = (void *)wapi.GetProcAddress(k, "GetTickCount");
     wapi.Sleep          = (void *)wapi.GetProcAddress(k, "Sleep");
     if (!wapi.GetProcessHeap || !wapi.HeapAlloc || !wapi.HeapFree ||
-        !wapi.DeleteFileA || !wapi.GetTickCount || !wapi.Sleep)
+        !wapi.CreateFileA || !wapi.ReadFile || !wapi.CloseHandle ||
+        !wapi.CreateDirectoryA || !wapi.MoveFileA || !wapi.DeleteFileA ||
+        !wapi.GetTickCount || !wapi.Sleep)
         return 0;
     proc_heap = wapi.GetProcessHeap();
     api_ready = (proc_heap != 0);
@@ -266,13 +279,62 @@ static void format_savegame_name(char *buf, int slot) {
     buf[12] = 0;
 }
 
-static void cleanup_snapshot_files(void) {
+static void format_snapshot_path(char *buf, int index) {
+    static const char prefix[] = "Replays\\Keyframes\\RPKF_";
+    int i;
+    for (i = 0; i < (int)sizeof(prefix) - 1; i++) buf[i] = prefix[i];
+    buf[i++] = (char)('0' + (index / 100) % 10);
+    buf[i++] = (char)('0' + (index / 10) % 10);
+    buf[i++] = (char)('0' + index % 10);
+    buf[i++] = '.';
+    buf[i++] = 'S';
+    buf[i++] = 'A';
+    buf[i++] = 'V';
+    buf[i] = 0;
+}
+static int snapshot_file_owned(const char *path) {
+    static const char marker[] = "RARPKEYFRAME";
+    char data[4096];
+    DWORD read = 0;
+    HANDLE file = wapi.CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
+    unsigned i;
+    int found = 0;
+    if (file == INVALID_HANDLE_VALUE) return 0;
+    if (wapi.ReadFile(file, data, sizeof(data), &read, 0) && read >= sizeof(marker) - 1) {
+        for (i = 0; i <= read - (sizeof(marker) - 1); i++) {
+            if (nr_memcmp(data + i, marker, sizeof(marker) - 1) == 0) {
+                found = 1;
+                break;
+            }
+        }
+    }
+    wapi.CloseHandle(file);
+    return found;
+}
+static int reserve_snapshot_slot(void) {
     char path[24];
+    int slot;
+    for (slot = SNAP_BASE_SLOT; slot < SNAP_BASE_SLOT + MAX_SNAPSHOTS; slot++) {
+        HANDLE file;
+        format_savegame_name(path, slot);
+        file = wapi.CreateFileA(path, GENERIC_WRITE, 0, 0, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, 0);
+        if (file != INVALID_HANDLE_VALUE) {
+            wapi.CloseHandle(file);
+            if (wapi.DeleteFileA(path)) return slot;
+            return -1;
+        }
+    }
+    return -1;
+}
+static void cleanup_snapshot_files(void) {
+    char path[64];
     int i;
     if (!ensure_api()) return;
     for (i = 0; i < MAX_SNAPSHOTS; i++) {
+        format_snapshot_path(path, i);
+        if (snapshot_file_owned(path)) wapi.DeleteFileA(path);
         format_savegame_name(path, SNAP_BASE_SLOT + i);
-        wapi.DeleteFileA(path);
+        if (snapshot_file_owned(path)) wapi.DeleteFileA(path);
         if (snapshots[i].do_list) {
             wapi.HeapFree(proc_heap, 0, snapshots[i].do_list);
             snapshots[i].do_list = 0;
