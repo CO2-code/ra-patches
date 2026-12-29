@@ -333,7 +333,7 @@ static int recover_partial_recording(void) {
         if(current==INVALID_SET_FILE_POINTER || !read_bytes(journal,record,8)) goto done;
         type=record[0]; length=record[1];
         if(type==1) {
-            if(length>last_checkpoint[0]-state->event_size) goto done;
+            if(state->event_size>last_checkpoint[0] || length>last_checkpoint[0]-state->event_size) goto done;
             while(consumed<length) {
                 unsigned take=length-consumed;
                 if(take>sizeof(buffer)) take=sizeof(buffer);
@@ -342,11 +342,11 @@ static int recover_partial_recording(void) {
                 state->event_size+=take; consumed+=take;
             }
         } else if(type==2) {
-            if(length!=12 || state->check_size>last_checkpoint[1]-12 ||
+            if(length!=12 || state->check_size>last_checkpoint[1] || 12>last_checkpoint[1]-state->check_size ||
                !read_bytes(journal,state->checks+state->check_size,12)) goto done;
             state->check_size+=12;
         } else if(type==3) {
-            if(length>last_checkpoint[2]-state->chat_size ||
+            if(state->chat_size>last_checkpoint[2] || length>last_checkpoint[2]-state->chat_size ||
                !read_bytes(journal,state->chat+state->chat_size,length)) goto done;
             state->chat_size+=length;
         } else if(type==4) {
@@ -395,7 +395,7 @@ done:
         if(r->file!=0 && r->file!=INVALID_HANDLE_VALUE) api.CloseHandle(r->file);
         release(r->checks); release(r->chat); release(r->compressor); release(r);
     }
-    return ok;
+    return ok?1:-1;
 }
 
 
