@@ -157,7 +157,7 @@ void DrawLiveStats()
         int vessels = *(int *)((void *)house + HC_CurrentVesselCount);
         int aircraft = *(int *)((void *)house + HC_CurrentAircraftCount);
         int buildings = *(int *)((void *)house + HC_CurrentBuildingCount);
-        int buildingsKilled = *(int *)((void *)house + HC_BUILDINGS_KILLED);
+        int buildingsKilled = Stats_GetTotals((void *)house + HC_BUILDINGS_KILLED);
         int killed = Stats_UnitsKilled(house);
 
         Fancy_Text_Print(playerName, textLeft, y, remap, TEXT_BACK, PRINT_LEFT);
@@ -213,7 +213,7 @@ static int Stats_UnitsKilled(int *house)
          + Stats_GetTotals((void *)house + HC_INFANTRY_KILLED)
          + Stats_GetTotals((void *)house + HC_VESSELS_KILLED)
          + Stats_GetTotals((void *)house + HC_PLANES_KILLED)
-         + *(int *)((void *)house + HC_BUILDINGS_KILLED);
+         + Stats_GetTotals((void *)house + HC_BUILDINGS_KILLED);
 }
 
 static int Stats_GetTotals(int *typePointer)
