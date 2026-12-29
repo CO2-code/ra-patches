@@ -58,6 +58,7 @@ int NativeReplay_OilPumpsEnabled;
 int NativeReplay_AftermathEnabled;
 static int replay_engine_mismatch;
 static unsigned replay_mismatch_frame;
+static const char *replay_rejection_reason;
 
 typedef struct {
     HANDLE file;
@@ -539,64 +540,82 @@ static int native_events_valid(const unsigned char *p,unsigned n) {
         }
     } return pos==n;
 }
+#define REPLAY_REJECT(message) do { replay_rejection_reason=message; goto done; } while(0)
 static int playback_setup(const char *path) {
     HANDLE f; unsigned char *file=0,*map=0,*spawn=0; unsigned n,map_raw,header_size,version; unsigned char hash[32]; int ok=0;
-    unsigned *h=(unsigned *)state->header; /* File bounds are checked before every payload access. */
-    f=replay_file(path,0); if(f==INVALID_HANDLE_VALUE) return 0;
+    unsigned *h=(unsigned *)state->header;
+    replay_rejection_reason="Replay file is invalid, incomplete, or unreadable.";
+    f=replay_file(path,0);
+    if(f==INVALID_HANDLE_VALUE) { replay_rejection_reason="Replay file could not be opened."; return 0; }
     file=read_handle(f,&n,512u*1024*1024); api.CloseHandle(f);
-    if(!file||n<HEADER_SIZE_V2) goto done;
+    if(!file||n<HEADER_SIZE_V2) REPLAY_REJECT("Replay file is truncated, empty, or exceeds the supported size.");
     header_size=U32(file+8); version=U32(file+1100);
     if((header_size!=HEADER_SIZE_V2 && header_size!=HEADER_SIZE) || n<header_size ||
        (version==2 && header_size!=HEADER_SIZE_V2) || (version==3 && header_size!=HEADER_SIZE) ||
-       (version!=2 && version!=3)) goto done;
+       (version!=2 && version!=3)) REPLAY_REJECT("Replay uses an unsupported container version or has an invalid header.");
     nr_memcpy(state->header,file,header_size);
-    if(h[0]!=0x50525259 || h[1]!=1 || h[2]!=header_size || h[1096/4]!=0x4e314152 || h[1104/4]!=1 || !(h[1056/4]&1)) goto done;
-    if(!engine_hash(hash)||nr_memcmp(hash,file+1208,32)) { replay_engine_mismatch=1; log_line("Replay engine fingerprint differs."); goto done; }
+    if(h[0]!=0x50525259 || h[1]!=1 || h[2]!=header_size || h[1096/4]!=0x4e314152 || h[1104/4]!=1 || !(h[1056/4]&1))
+        REPLAY_REJECT("Replay header is invalid or the recording was never finalized.");
+    if(!engine_hash(hash)||nr_memcmp(hash,file+1208,32)) {
+        replay_engine_mismatch=1;
+        REPLAY_REJECT("This replay was recorded with a different RA1 executable. Restore the matching game build.");
+    }
     if(h[1032/4]>SETUP_LIMIT*2||h[1036/4]>SETUP_LIMIT*2 ||
        h[1108/4]!=header_size+h[1032/4]+h[1036/4] ||
        !h[1112/4]||h[1112/4]>SETUP_LIMIT||!span(h[1108/4],h[1112/4],n) ||
        h[1116/4]!=h[1108/4]+h[1112/4] || !span(h[1116/4],h[1120/4],n) ||
-       h[1128/4]!=h[1116/4]+h[1120/4] || !span(h[1128/4],h[1132/4],n)) goto done;
-    if(version==2) { if(h[1128/4]+h[1132/4]!=n) goto done; }
+       h[1128/4]!=h[1116/4]+h[1120/4] || !span(h[1128/4],h[1132/4],n))
+        REPLAY_REJECT("Replay setup or event/check payload offsets are invalid or truncated.");
+    if(version==2) { if(h[1128/4]+h[1132/4]!=n) REPLAY_REJECT("Replay has trailing or truncated payload data."); }
     else if(h[1304/4]!=h[1128/4]+h[1132/4] ||
             !span(h[1304/4],h[1308/4],n) || h[1304/4]+h[1308/4]!=n ||
-            ((!h[1312/4])!=( !h[1308/4]))) goto done;
-    digest(file+h[1108/4],h[1112/4],hash); if(nr_memcmp(hash,file+1240,32)) goto done;
+            ((!h[1312/4])!=( !h[1308/4]))) REPLAY_REJECT("Replay chat stream offsets are invalid or truncated.");
+    digest(file+h[1108/4],h[1112/4],hash);
+    if(nr_memcmp(hash,file+1240,32)) REPLAY_REJECT("Replay setup checksum does not match.");
     state->event_size=h[1124/4]; state->check_size=h[1136/4];
     state->events=inflate(file,n,h[1116/4],h[1120/4],state->event_size,EVENTS_LIMIT);
     state->checks=inflate(file,n,h[1128/4],h[1132/4],state->check_size,CHECKS_LIMIT);
-    if(!state->events||!state->checks || state->check_size%12 || !native_events_valid(state->events,state->event_size)) goto done;
-    digest(state->events,state->event_size,hash); if(nr_memcmp(hash,file+1144,32)) goto done;
-    digest(state->checks,state->check_size,hash); if(nr_memcmp(hash,file+1176,32)) goto done;
+    if(!state->events||!state->checks || state->check_size%12 || !native_events_valid(state->events,state->event_size))
+        REPLAY_REJECT("Replay event or frame-check stream is corrupt or incomplete.");
+    digest(state->events,state->event_size,hash);
+    if(nr_memcmp(hash,file+1144,32)) REPLAY_REJECT("Replay event checksum does not match.");
+    digest(state->checks,state->check_size,hash);
+    if(nr_memcmp(hash,file+1176,32)) REPLAY_REJECT("Replay frame-check checksum does not match.");
     if(version==3 && h[1312/4]) {
         state->chat_size=h[1312/4];
         state->chat=inflate(file,n,h[1304/4],h[1308/4],state->chat_size,CHAT_LIMIT);
-        if(!state->chat || !native_chat_valid(state->chat,state->chat_size)) goto done;
-        digest(state->chat,state->chat_size,hash); if(nr_memcmp(hash,file+1316,32)) goto done;
+        if(!state->chat || !native_chat_valid(state->chat,state->chat_size))
+            REPLAY_REJECT("Replay chat stream is corrupt or incomplete.");
+        digest(state->chat,state->chat_size,hash);
+        if(nr_memcmp(hash,file+1316,32)) REPLAY_REJECT("Replay chat checksum does not match.");
     } else if(version==3) {
-        digest("",0,hash); if(nr_memcmp(hash,file+1316,32)) goto done;
+        digest("",0,hash);
+        if(nr_memcmp(hash,file+1316,32)) REPLAY_REJECT("Replay empty-chat checksum does not match.");
     }
     map_raw=h[1088/4]; map=inflate(file,n,header_size+h[1032/4],h[1036/4],map_raw,SETUP_LIMIT*2);
-    if(!map) goto done;
+    if(!map) REPLAY_REJECT("Replay map data is missing, truncated, or corrupt.");
     /* The client already extracts the frontend metadata. Restore the byte-exact
        game setup here before its INI parser runs; never replay viewer settings. */
-    spawn=alloc(h[1112/4]+1); if(!spawn) goto done;
+    spawn=alloc(h[1112/4]+1); if(!spawn) REPLAY_REJECT("Not enough memory to restore replay setup.");
     nr_memcpy(spawn,file+h[1108/4],h[1112/4]);
     read_replay_options(spawn);
     /* The map metadata is UTF-8. Reverse the lossless Latin-1 conversion. */
     { unsigned i=0,j=0; while(i<map_raw) { unsigned c=map[i++];
-        if(c>=0xc2&&c<=0xc3) { if(i==map_raw||(map[i]&0xc0)!=0x80) goto done; c=((c&3)<<6)|(map[i++]&63); }
-        else if(c>=128) goto done;
+        if(c>=0xc2&&c<=0xc3) { if(i==map_raw||(map[i]&0xc0)!=0x80) REPLAY_REJECT("Replay map text has invalid UTF-8."); c=((c&3)<<6)|(map[i++]&63); }
+        else if(c>=128) REPLAY_REJECT("Replay map text has invalid UTF-8.");
         map[j++]=(unsigned char)c; }
       { char scenario[1024];
-        digest(map,j,hash); if(nr_memcmp(hash,file+1272,32)) goto done;
+        digest(map,j,hash);
+        if(nr_memcmp(hash,file+1272,32)) REPLAY_REJECT("Replay map checksum does not match.");
         if(!ini(spawn,"Settings","Scenario",scenario,sizeof(scenario))||!equal(scenario,nr_strlen(scenario),"spawnmap.ini") ||
-           !write_path(scenario,map,j) || !write_path("spawn.ini",spawn,h[1112/4])) goto done; }
+           !write_path(scenario,map,j) || !write_path("spawn.ini",spawn,h[1112/4]))
+            REPLAY_REJECT("Replay setup could not be restored to the game directory."); }
     }
     NativeReplay_ModeValue=2; ok=1;
 done:
     release(file); release(map); release(spawn); return ok;
 }
+#undef REPLAY_REJECT
 
 int NativeReplay_Bootstrap(void) {
     unsigned size; unsigned char *spawn; char request[1024],value[64]; int playback=0,ok=1;
@@ -609,7 +628,7 @@ int NativeReplay_Bootstrap(void) {
         show_replay_message("An interrupted RA1 replay could not be recovered automatically. The recovery journal was preserved; see replay-native.log.");
     }
     spawn=read_path("spawn.ini",&size,SETUP_LIMIT); if(!spawn) return 1;
-    replay_engine_mismatch=0; replay_mismatch_frame=0;
+    replay_engine_mismatch=0; replay_mismatch_frame=0; replay_rejection_reason=0;
     read_replay_options(spawn);
     ini(spawn,"Settings","ReplayFile",request,sizeof(request));
     if(*request) playback=1;
@@ -629,7 +648,8 @@ int NativeReplay_Bootstrap(void) {
         if(playback) ReplayControls_OnInit();
     }
     else {
-        log_line(playback?"Native replay rejected: invalid, incomplete, incompatible, or unreadable file.":"Native replay recording could not start; match will continue.");
+        if(playback && replay_rejection_reason) log_line(replay_rejection_reason);
+        log_line(playback?"Native replay rejected.":"Native replay recording could not start; match will continue.");
         if(state->file!=INVALID_HANDLE_VALUE) api.CloseHandle(state->file);
         release(state->events); release(state->checks); release(state->chat); release(state->compressor);
         state->events=state->checks=state->chat=0; state->compressor=0;
@@ -640,7 +660,7 @@ done:
     /* A rejected -SPAWN playback must return to the client, not Westwood's menu. */
     if(!ok && playback) {
         if(replay_engine_mismatch) show_replay_message("This replay was recorded with a different RA1 executable. Restore the matching game build to play it.");
-        else show_replay_message("This replay is incomplete, corrupt, incompatible, or unreadable. See replay-native.log for details.");
+        else show_replay_message(replay_rejection_reason?replay_rejection_reason:"This replay is incomplete, corrupt, incompatible, or unreadable. See replay-native.log for details.");
         api.ExitProcess(1);
     }
     return ok;
