@@ -114,6 +114,7 @@ static void number_line(const char *s, unsigned value) {
     b[n]=0; log_line(b);
 }
 static int write_bytes(HANDLE f, const void *p, unsigned n) { DWORD done=0; return api.WriteFile(f,p,n,&done,0) && done==n; }
+static int read_bytes(HANDLE f, void *p, unsigned n) { DWORD done=0; return api.ReadFile(f,p,n,&done,0) && done==n; }
 static unsigned char *read_handle(HANDLE f, unsigned *n, unsigned limit) {
     DWORD high=0,done=0; unsigned char *p; *n=api.GetFileSize(f,&high);
     if(high || !*n || *n>limit) return 0;
