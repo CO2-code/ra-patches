@@ -44,6 +44,8 @@ typedef struct {
     int (WINAPI *MessageBoxA)(HWND,LPCSTR,LPCSTR,UINT);
     void (WINAPI *GetSystemTime)(LPSYSTEMTIME);
     BOOL (WINAPI *FlushFileBuffers)(HANDLE);
+    BOOL (WINAPI *SetEndOfFile)(HANDLE);
+    BOOL (WINAPI *DeleteFileA)(LPCSTR);
     void (WINAPI *ExitProcess)(UINT);
 } NativeAPI;
 static NativeAPI api;
@@ -66,6 +68,8 @@ typedef struct {
     int chat_frame_valid;
     unsigned last_frame;
     int failed, closed;
+    HANDLE journal;
+    unsigned journal_event_size, journal_check_size, journal_chat_size;
     tdefl_compressor *compressor;
     CSha256 event_hash;
 } ReplayState;
@@ -87,7 +91,7 @@ static int initialize_api(void) {
     RESOLVE(CloseHandle); RESOLVE(GetFileSize); RESOLVE(SetFilePointer);
     RESOLVE(GetProcessHeap); RESOLVE(HeapAlloc); RESOLVE(HeapReAlloc); RESOLVE(HeapFree);
     RESOLVE(CreateDirectoryW); RESOLVE(MultiByteToWideChar); RESOLVE(GetModuleFileNameW);
-    RESOLVE(GetSystemTime); RESOLVE(FlushFileBuffers);
+    RESOLVE(GetSystemTime); RESOLVE(FlushFileBuffers); RESOLVE(SetEndOfFile); RESOLVE(DeleteFileA);
     RESOLVE(ExitProcess);
 #undef RESOLVE
     { HMODULE user=load("user32.dll"); if(user) api.MessageBoxA=(void *)get(user,"MessageBoxA"); }
