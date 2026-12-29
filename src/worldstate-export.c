@@ -275,7 +275,12 @@ void WorldState_ExportSnapshot(void) {
         0
     );
     if (active_file == INVALID_HANDLE_VALUE) return;
-    set_file_pointer(active_file, 0, 0, FILE_END);
+    if (set_file_pointer(active_file, 0, 0, FILE_END) == INVALID_SET_FILE_POINTER) {
+        export_disabled = 1;
+        close_handle(active_file);
+        active_file = INVALID_HANDLE_VALUE;
+        return;
+    }
 
     output_size = 0;
     output_failed = 0;
