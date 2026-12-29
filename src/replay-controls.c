@@ -294,7 +294,7 @@ static void format_snapshot_path(char *buf, int index) {
     buf[i] = 0;
 }
 static int snapshot_file_owned(const char *path) {
-    static const char marker[] = "RARPKEYFRAME";
+    static const char marker[] = "RARPKEYFRM1";
     char data[4096];
     DWORD read = 0;
     HANDLE file = wapi.CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
@@ -928,7 +928,7 @@ static void capture_snapshot_here(uint32_t frame) {
     format_savegame_name(root_path, save_slot);
     format_snapshot_path(snapshot_path, slot_idx);
     pb_saving_snap = 1;
-    if (!pb_watcom_save_game(save_slot, "RARPKEYFRAME")) {
+    if (!pb_watcom_save_game(save_slot, "RARPKEYFRM1")) {
         pb_saving_snap = 0;
         wapi.DeleteFileA(root_path);
         if (snap->do_list) {
