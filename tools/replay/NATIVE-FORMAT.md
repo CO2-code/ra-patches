@@ -79,6 +79,11 @@ the last durable checkpoint is discarded. A completed replay whose journal was
 not yet deleted is recognized and the stale journal is removed. An invalid or
 unrecoverable journal is retained and reported; it is never silently overwritten.
 
+Playback requires an exact SHA-256 match for the recording executable. A replay
+is tied to the precise RA1 binary that created it; there is no cross-build
+compatibility promise. The earlier version-2/version-3 formats were tester-only
+development formats and may be changed or removed before public release.
+
 The metadata schema and RA1 event ABI have independent versions. Keeping a
 client-readable envelope does not imply command-stream compatibility with YR,
 unmodified Westwood recordings, CO2's rebuilt C++ executable, or the retired
