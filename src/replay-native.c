@@ -207,7 +207,8 @@ static int journal_record(unsigned type,const void *data,unsigned size) {
     return write_bytes(state->journal,record,8) && (!size || write_bytes(state->journal,data,size));
 }
 static int journal_open(const char *target) {
-    unsigned header[3],n=bounded_length(target,1024);
+    unsigned header[3],n=0;
+    while(n<1024 && target[n]) n++;
     if(!n || n>=1024) return 0;
     state->journal=api.CreateFileA("native-replay-recovery.journal",GENERIC_READ|GENERIC_WRITE,0,0,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,0);
     if(state->journal==INVALID_HANDLE_VALUE) return 0;
