@@ -9,7 +9,7 @@ VIRT_ALIGNMENT  ?= 0x1000
 
 IMPORT          ?= 1 0x1E6000 6167
 
-INCLUDES        ?= -Iinc/ -I../shared/inc/
+INCLUDES        ?= -I./ -Iinc/ -I../shared/inc/
 
 LIBS            ?=
 OBJS            ?= \
