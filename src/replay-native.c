@@ -464,7 +464,7 @@ static int record_setup(unsigned char *spawn,unsigned spawn_size,const char *out
     start=position(); api.SetFilePointer(state->file,0,0,FILE_BEGIN);
     if(!write_bytes(state->file,state->header,HEADER_SIZE)) goto done;
     api.SetFilePointer(state->file,start,0,FILE_BEGIN);
-    if(!journal_open(out)) goto done;
+    if(!api.FlushFileBuffers(state->file) || !journal_open(out)) goto done;
     Sha256_Init(&state->event_hash); NativeReplay_ModeValue=1; ok=1;
 done:
     if(!ok && state->journal!=INVALID_HANDLE_VALUE) {
