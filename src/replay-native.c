@@ -79,6 +79,7 @@ static int native_chat_valid(const unsigned char *p,unsigned n);
 void Replay_Chat_Display(const char *nickname,const char *text,unsigned color);
 void ReplayControls_OnInit(void);
 void ReplayControls_OnClose(void);
+void ReplayControls_CleanupStaleSnapshots(void);
 extern int pb_seeking;
 
 static int initialize_api(void) {
@@ -601,6 +602,7 @@ int NativeReplay_Bootstrap(void) {
     unsigned size; unsigned char *spawn; char request[1024],value[64]; int playback=0,ok=1;
     int recovery;
     if(!initialize_api()) return 0;
+    ReplayControls_CleanupStaleSnapshots();
     recovery=recover_partial_recording();
     if(recovery<0) {
         log_line("An interrupted native replay could not be recovered; its journal was preserved.");
