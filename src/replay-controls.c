@@ -120,6 +120,7 @@ typedef struct {
 typedef struct {
     uint32_t frame;
     int save_slot;
+    int file_in_root;
     uint32_t event_pos;
     uint32_t check_pos;
     uint32_t last_frame;
@@ -361,10 +362,11 @@ static void unmute_audio_after_seek(void) {
 
 void ReplayControls_OnInit(void) {
     uint32_t total;
-    ensure_api();
-    cleanup_snapshot_files();
-    wapi.CreateDirectoryA("Replays", 0);
-    wapi.CreateDirectoryA("Replays\\Keyframes", 0);
+    if (ensure_api()) {
+        cleanup_snapshot_files();
+        wapi.CreateDirectoryA("Replays", 0);
+        wapi.CreateDirectoryA("Replays\\Keyframes", 0);
+    }
     pb_visible = 1;
     pb_paused = 0;
     pb_seeking = 0;
@@ -934,7 +936,7 @@ static void capture_snapshot_here(uint32_t frame) {
     }
     pb_saving_snap = 0;
     if (!wapi.MoveFileA(root_path, snapshot_path)) {
-        if (snapshot_file_owned(root_path)) wapi.DeleteFileA(root_path);
+        wapi.DeleteFileA(root_path);
         if (snap->do_list) {
             wapi.HeapFree(proc_heap, 0, snap->do_list);
             snap->do_list = 0;
@@ -942,6 +944,7 @@ static void capture_snapshot_here(uint32_t frame) {
         return;
     }
     snap->save_slot = save_slot;
+    snap->file_in_root = 0;
     snapshot_count++;
 }
 
@@ -958,7 +961,7 @@ static int restore_snapshot_slot(int slot_idx) {
     snap = &snapshots[slot_idx];
     format_savegame_name(root_path, snap->save_slot);
     format_snapshot_path(snapshot_path, slot_idx);
-    if (snapshot_file_owned(root_path)) {
+    if (snap->file_in_root) {
         save_slot = snap->save_slot;
     } else {
         save_slot = reserve_snapshot_slot();
@@ -978,8 +981,8 @@ static int restore_snapshot_slot(int slot_idx) {
     loaded = pb_watcom_load_game(save_slot);
     nr_memcpy((void *)(ADDR_OPTIONS + 4u), viewer_options + 4, OPTIONS_SIZE - 4u);
     pb_restoring_snap = 0;
-    wapi.MoveFileA(root_path, snapshot_path);
     snap->save_slot = save_slot;
+    snap->file_in_root = !wapi.MoveFileA(root_path, snapshot_path);
     if (!loaded) return 0;
 
     *(volatile uint32_t *)ADDR_FRAME        = snap->frame;
