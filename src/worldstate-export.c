@@ -257,6 +257,10 @@ void WorldState_ExportSnapshot(void) {
     void * const *houses = *(void * const * const *)WS_ADDR_HOUSE_PTRS;
 
     if (export_disabled || !*(const volatile uint32_t *)WS_ADDR_GAME_ACTIVE) return;
+    if (snapshot_count >= 65536u) {
+        export_disabled = 1;
+        return;
+    }
     if (frame < last_frame && !truncate_after(frame)) {
         export_disabled = 1;
         return;
@@ -340,9 +344,11 @@ void WorldState_ExportSnapshot(void) {
         put_char('\n');
         flush_buffer();
     }
-    if (!output_failed && snapshot_count < 65536u) {
+    if (!output_failed) {
         DWORD end_offset = set_file_pointer(active_file, 0, 0, FILE_CURRENT);
-        if (end_offset != INVALID_SET_FILE_POINTER) {
+        if (end_offset == INVALID_SET_FILE_POINTER) {
+            export_disabled = 1;
+        } else {
             snapshot_frames[snapshot_count] = frame;
             snapshot_offsets[snapshot_count] = end_offset;
             snapshot_count++;
