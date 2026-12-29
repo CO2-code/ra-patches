@@ -276,8 +276,7 @@ static int recover_partial_recording(void) {
         if(U32(header+1056)&1) {
             api.CloseHandle(target); target=INVALID_HANDLE_VALUE;
             api.CloseHandle(journal); journal=INVALID_HANDLE_VALUE;
-            api.DeleteFileA("native-replay-recovery.journal");
-            return 1;
+            return api.DeleteFileA("native-replay-recovery.journal")?1:-1;
         }
         r=alloc(sizeof(ReplayState));
         if(!r) goto done;
@@ -685,7 +684,8 @@ int NativeReplay_Frame(unsigned frame,unsigned seed,unsigned crc) {
             state->checks=p; state->check_cap=cap;
         }
         nr_memcpy(state->checks+state->check_size,sample,12); state->check_size+=12; state->last_frame=frame;
-        if(!journal_record(2,sample,12) || ((frame%300u)==0u && !journal_checkpoint(frame))) {
+        if(!journal_record(2,sample,12) ||
+           (state->event_size && (state->check_size==12 || (frame%300u)==0u) && !journal_checkpoint(frame))) {
             state->failed=1;
             log_line("Native replay recovery journal write failed.");
             return 1;
