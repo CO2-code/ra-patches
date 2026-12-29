@@ -13,3 +13,9 @@ result*
 # misc junk
 *~
 \#*\#
+
+# runtime replay artifacts
+/native-replay-recovery.journal
+/replay-native.log
+/worldstate-export.jsonl
+/Replays/Keyframes/
