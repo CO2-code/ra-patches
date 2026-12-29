@@ -69,7 +69,6 @@ typedef struct {
     unsigned last_frame;
     int failed, closed;
     HANDLE journal;
-    unsigned journal_event_size, journal_check_size, journal_chat_size;
     tdefl_compressor *compressor;
     CSha256 event_hash;
 } ReplayState;
@@ -355,7 +354,9 @@ static int recover_partial_recording(void) {
         } else goto done;
     }
     if(state->event_size!=last_checkpoint[0] || state->check_size!=last_checkpoint[1] ||
-       state->chat_size!=last_checkpoint[2] || !compressed(0,0,1)) goto done;
+       state->chat_size!=last_checkpoint[2] ||
+       (state->chat_size && !native_chat_valid(state->chat,state->chat_size)) ||
+       !compressed(0,0,1)) goto done;
     U32(state->header+1120)=position()-event_start;
     U32(state->header+1124)=state->event_size;
     Sha256_Final(&state->event_hash,state->header+1144);
