@@ -106,7 +106,7 @@ cextern NativeReplay_OilPumpsEnabled
     jz      0x004EC644
     test    ebx, ebx
     jz      0x004EC644
-    jmp     hackend
+    jmp     0x004EC5A2
 @ENDHACK
 
 ; BuildingClass::Captured(HouseClass *) - one-time RA2-style capture cash bonus.
