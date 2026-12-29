@@ -30,6 +30,7 @@ static WorldStateSetEndOfFile set_end_of_file;
 static uint32_t snapshot_frames[65536];
 static uint32_t snapshot_offsets[65536];
 static unsigned snapshot_count;
+static int export_disabled;
 
 static int ensure_truncate_api(void) {
     WorldStateLoadLibraryA load = *(WorldStateLoadLibraryA *)0x5E663C;
@@ -40,7 +41,7 @@ static int ensure_truncate_api(void) {
     return set_end_of_file != 0;
 }
 
-static void truncate_after(uint32_t frame) {
+static int truncate_after(uint32_t frame) {
     WorldStateCreateFileA create_file = *(WorldStateCreateFileA *)0x5E658C;
     WorldStateCloseHandle close_handle = *(WorldStateCloseHandle *)0x5E6580;
     WorldStateSetFilePointer set_file_pointer = *(WorldStateSetFilePointer *)0x5E6668;
@@ -48,7 +49,8 @@ static void truncate_after(uint32_t frame) {
     unsigned i, keep = 0;
     int found = 0;
     uint32_t offset = 0;
-    if (!ensure_truncate_api()) return;
+    if (!snapshot_count) return 1;
+    if (!ensure_truncate_api()) return 0;
     for (i = 0; i < snapshot_count; i++) {
         if (snapshot_frames[i] > frame) break;
         keep = i + 1;
@@ -56,14 +58,15 @@ static void truncate_after(uint32_t frame) {
         found = 1;
     }
     file = create_file("worldstate-export.jsonl", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
-    if (file == INVALID_HANDLE_VALUE) return;
+    if (file == INVALID_HANDLE_VALUE) return 0;
     if (set_file_pointer(file, (LONG)offset, 0, FILE_BEGIN) == INVALID_SET_FILE_POINTER || !set_end_of_file(file)) {
         close_handle(file);
-        return;
+        return 0;
     }
     close_handle(file);
     snapshot_count = keep;
     export_started = found;
+    return 1;
 }
 
 static void flush_buffer(void) {
@@ -253,8 +256,11 @@ void WorldState_ExportSnapshot(void) {
     size_t house_count = *(const volatile size_t *)WS_ADDR_HOUSE_COUNT;
     void * const *houses = *(void * const * const *)WS_ADDR_HOUSE_PTRS;
 
-    if (!*(const volatile uint32_t *)WS_ADDR_GAME_ACTIVE) return;
-    if (frame < last_frame) truncate_after(frame);
+    if (export_disabled || !*(const volatile uint32_t *)WS_ADDR_GAME_ACTIVE) return;
+    if (frame < last_frame && !truncate_after(frame)) {
+        export_disabled = 1;
+        return;
+    }
     last_frame = frame;
     if ((frame % 60u) != 0u) return;
     if (snapshot_count && snapshot_frames[snapshot_count - 1] == frame) return;
