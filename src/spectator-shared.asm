@@ -69,7 +69,7 @@ hack 0x0054D8A5, 0x0054D8B0
     test byte [esi+0x15F6], 2
     jmp hackend
 
-@HACK 0x00532855, _Replay_Credits_Count
+@HACK 0x00532855, _Spectator_Shared_Credits_Count
     push eax
     mov eax, dword [SPEC_PLAYER_PTR]
     cmp dword [eax+EXT_IsSpectator], 1
@@ -90,7 +90,7 @@ hack 0x0054D8A5, 0x0054D8B0
     jmp .Draw_Credits_Count
 @ENDHACK
 
-@HACK 0x005326A2, _Replay_Credits_Text
+@HACK 0x005326A2, _Spectator_Shared_Credits_Text
     mov eax, dword [SPEC_PLAYER_PTR]
     cmp dword [eax+EXT_IsSpectator], 1
     jz .Draw_Credits_Text
