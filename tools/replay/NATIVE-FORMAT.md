@@ -68,7 +68,8 @@ Each record has a uint32 type and uint32 payload length, followed by its payload
 | 3 | One encoded chat record |
 | 4 | Four uint32 values: cumulative event bytes, check bytes, chat bytes, and frame |
 
-A type-4 checkpoint is flushed to disk every 300 frames. On the next game startup,
+A type-4 checkpoint is flushed after the first complete frame and then every 300
+frames. On the next game startup,
 the recorder scans for the last complete checkpoint, truncates the incomplete
 compressed payload in the target replay, rebuilds the three compressed streams,
 writes their hashes and offsets, and writes the completion marker last. Data after
