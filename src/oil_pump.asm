@@ -6,8 +6,8 @@
 ; Oil Pump (V19, STRUCT_PUMP) works like the RA2/RA3 tech oil derrick:
 ;  * owned, live pumps pay periodic credits (src/oil_pump-func.c -> OilPump_Pay)
 ;  * first capture by a non-neutral house pays a one-time startup bonus (OilPump_OnCapture)
-;  * Engineers always show the capture cursor and capture it in 1 hit at any HP
-;  * V19 is forced capturable, repairable, and unsellable even if [V19] is missing from INI
+;  * Engineer capture is enabled only when the map's BuildingTypeClass is capturable
+;  * All Oil Pump changes are disabled unless [Settings] EnableOilPumps=Yes
 
 cextern OilPump_Pay
 cextern OilPump_OnCapture
@@ -17,15 +17,9 @@ cextern NativeReplay_OilPumpsEnabled
 %assign RTTI_BUILDING               5
 %assign BLD_CLASS_ID                0x0CD   ; BuildingClass: CCPtr to BuildingTypeClass
 %assign BLD_FLAGS2                  0x0D7   ; BuildingClass: IsCaptured bit 2 (0x04)
-%assign BTYPE_STRENGTH              0x12A   ; ObjectTypeClass: int16 MaxStrength
-%assign BTYPE_FLAGS2                0x139   ; TechnoTypeClass: IsRepairable bit 7 (0x80)
 %assign BTYPE_FLAGS                 0x192   ; BuildingTypeClass: IsCaptureable bit 5 (0x20)
-%assign BTYPE_FLAGS_HI              0x193   ; BuildingTypeClass: IsUnsellable bit 0 (0x01)
 %assign BTYPE_ENUM                  0x1A4   ; BuildingTypeClass: STRUCT_ value (int8)
 %assign BTYPE_IS_CAPTUREABLE        0x20
-%assign BTYPE_IS_REPAIRABLE         0x80
-%assign BTYPE_IS_UNSELLABLE         0x01
-%assign OIL_PUMP_FALLBACK_HP        400
 
 ; HouseClass::AI(void) - income tick.
 ; Runs once per house per game frame. Hooked at 0x004D423E, where every path through the
