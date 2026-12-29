@@ -69,6 +69,8 @@ typedef struct {
     unsigned last_frame;
     int failed, closed;
     HANDLE journal;
+    unsigned journal_checkpoint_frame;
+    int journal_checkpointed;
     tdefl_compressor *compressor;
     CSha256 event_hash;
 } ReplayState;
@@ -228,7 +230,10 @@ static int journal_checkpoint(unsigned frame) {
     checkpoint[1]=state->check_size;
     checkpoint[2]=state->chat_size;
     checkpoint[3]=frame;
-    return journal_record(4,checkpoint,16) && api.FlushFileBuffers(state->journal);
+    if(!journal_record(4,checkpoint,16) || !api.FlushFileBuffers(state->journal)) return 0;
+    state->journal_checkpoint_frame=frame;
+    state->journal_checkpointed=1;
+    return 1;
 }
 static HANDLE open_recovery_target(const char *path) {
     wchar_t wide[1024];
@@ -686,7 +691,9 @@ int NativeReplay_Frame(unsigned frame,unsigned seed,unsigned crc) {
         }
         nr_memcpy(state->checks+state->check_size,sample,12); state->check_size+=12; state->last_frame=frame;
         if(!journal_record(2,sample,12) ||
-           (state->event_size && (state->check_size==12 || (frame%300u)==0u) && !journal_checkpoint(frame))) {
+           (state->event_size &&
+            (!state->journal_checkpointed || frame-state->journal_checkpoint_frame>=300u) &&
+            !journal_checkpoint(frame))) {
             state->failed=1;
             log_line("Native replay recovery journal write failed.");
             return 1;
