@@ -352,7 +352,8 @@ static int recover_partial_recording(void) {
             continue;
         } else goto done;
     }
-    if(state->event_size!=last_checkpoint[0] || state->check_size!=last_checkpoint[1] ||
+    if(state->event_size!=last_checkpoint[0] || state->event_size<754 ||
+       state->check_size!=last_checkpoint[1] || state->check_size%12 ||
        state->chat_size!=last_checkpoint[2] ||
        (state->chat_size && !native_chat_valid(state->chat,state->chat_size)) ||
        !compressed(0,0,1)) goto done;
