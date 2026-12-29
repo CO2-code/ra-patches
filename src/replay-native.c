@@ -241,23 +241,22 @@ static int recover_partial_recording(void) {
     ReplayState *r=0;
     unsigned journal_size=0,high=0,path_size=0,record_start=0,checkpoint_end=0;
     unsigned event_total=0,check_total=0,chat_total=0,checkpoint[4]={0,0,0,0};
-    unsigned event_start=0,header_size=0,target_size=0,record[2],type,length;
+    unsigned event_start=0,header_size=0,target_size=0,record[2],journal_header[3],type,length;
     unsigned char path[1024],buffer[16384];
     int ok=0;
     journal=api.CreateFileA("native-replay-recovery.journal",GENERIC_READ,FILE_SHARE_READ,0,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,0);
     if(journal==INVALID_HANDLE_VALUE) return 0;
     journal_size=api.GetFileSize(journal,&high);
-    if(high || journal_size<12 || !read_bytes(journal,record,12) ||
-       record[0]!=0x314A4152 || record[1]!=1 || !record[2] || record[2]>=sizeof(path) ||
-       record[2]>journal_size-12) goto done;
-    path_size=record[2];
+    if(high || journal_size<12 || !read_bytes(journal,journal_header,12) ||
+       journal_header[0]!=0x314A4152 || journal_header[1]!=1 || !journal_header[2] || journal_header[2]>=sizeof(path) ||
+       journal_header[2]>journal_size-12) goto done;
+    path_size=journal_header[2];
     if(!read_bytes(journal,path,path_size)) goto done;
     path[path_size]=0;
     if(!relative((const char *)path)) goto done;
     record_start=12+path_size;
     target=open_recovery_target((const char *)path);
     if(target==INVALID_HANDLE_VALUE) goto done;
-    if(!read_bytes(target,(char *)path,0)) goto done;
     {
         unsigned char header[HEADER_SIZE];
         if(api.SetFilePointer(target,0,0,FILE_BEGIN)==INVALID_SET_FILE_POINTER ||
