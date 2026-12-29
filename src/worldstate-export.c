@@ -344,6 +344,7 @@ void WorldState_ExportSnapshot(void) {
             export_started = 1;
         }
     }
+    if (output_failed) export_disabled = 1;
     close_handle(active_file);
     active_file = INVALID_HANDLE_VALUE;
 }
