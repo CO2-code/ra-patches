@@ -183,9 +183,32 @@ static HANDLE replay_file(const char *path,int record) {
 }
 static void digest(const void *p,unsigned n,unsigned char *out) { CSha256 h; Sha256_Init(&h); Sha256_Update(&h,p,n); Sha256_Final(&h,out); }
 static int engine_hash(unsigned char *out) {
-    wchar_t path[MAX_PATH]; unsigned n; unsigned char *p; HANDLE f;
-    if(!api.GetModuleFileNameW(0,path,MAX_PATH)) return 0;
-    f=api.CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,0,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,0);
+    wchar_t *path=alloc(32768u*sizeof(wchar_t));
+    wchar_t *extended=0,*open_path;
+    unsigned length,n; unsigned char *p; HANDLE f;
+    if(!path) return 0;
+    length=api.GetModuleFileNameW(0,path,32768);
+    if(!length || length>=32767) { release(path); return 0; }
+    open_path=path;
+    if(length>=MAX_PATH && !(path[0]=='\\\\' && path[1]=='\\\\' && path[2]=='?' && path[3]=='\\\\')) {
+        if(path[0]=='\\\\' && path[1]=='\\\\') {
+            extended=alloc((length+7u)*sizeof(wchar_t));
+            if(extended) {
+                nr_memcpy(extended,L"\\\\?\\UNC\\",8*sizeof(wchar_t));
+                nr_memcpy(extended+8,path+2,(length-1u)*sizeof(wchar_t));
+            }
+        } else {
+            extended=alloc((length+5u)*sizeof(wchar_t));
+            if(extended) {
+                nr_memcpy(extended,L"\\\\?\\",4*sizeof(wchar_t));
+                nr_memcpy(extended+4,path,(length+1u)*sizeof(wchar_t));
+            }
+        }
+        if(!extended) { release(path); return 0; }
+        open_path=extended;
+    }
+    f=api.CreateFileW(open_path,GENERIC_READ,FILE_SHARE_READ,0,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,0);
+    release(extended); release(path);
     if(f==INVALID_HANDLE_VALUE) return 0;
     p=read_handle(f,&n,32*1024*1024); api.CloseHandle(f);
     if(!p) return 0;
