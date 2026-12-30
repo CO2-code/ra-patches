@@ -1,6 +1,6 @@
 # RA1 replay world-state export
 
-The exporter runs only during native replay playback when the recorded `spawn.ini` contains `[Settings]` `EnableWorldStateExport=Yes`. It writes one JSON object per line to `worldstate-export.jsonl` in the game working directory, once every 60 simulation frames. Export is off by default. When playback rewinds, records after the restored frame are truncated before export resumes.
+The exporter runs only during native replay playback when the recorded `spawn.ini` contains `[Settings]` `EnableWorldStateExport=Yes`. It writes one JSON object per line to `worldstate-export.jsonl` in the game working directory, once every 60 simulation frames. Export is off by default. Export continues while playback is seeking, so skipping forward does not leave frames out. When playback rewinds, records after the restored keyframe are truncated and written again as playback advances to the target. Export makes long seeks somewhat slower.
 
 ## Current snapshot fields
 
@@ -21,5 +21,6 @@ House fields use the offsets already maintained in `inc/houseclass.h`. Object-po
 3. Launch a native `.rarp` replay through the existing playback path.
 4. After frame 60, check for `worldstate-export.jsonl` beside the game executable.
 5. Parse each line as independent JSON and confirm frame values increase and object coordinates change as the replay runs.
+6. Skip forward, rewind, then skip past the furthest point reached. Confirm `frame` goes up in steps of exactly 60, with no gaps or duplicates.
 
 This is a first engine-side export layer, not yet the complete Milestone 5 exporter. It does not modify the `.rarp` format, recorded commands, or replay verification stream. It does not yet export projectile paths, death effects, production queues, or complete type/owner/facing metadata.

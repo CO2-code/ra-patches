@@ -13,7 +13,6 @@ cextern NativeReplay_Close
 cextern NativeReplay_Frame
 cextern WorldState_ExportSnapshot
 cextern NativeReplay_ExportWorldState
-cextern pb_seeking
 cextern NativeReplay_ChatFrame
 cextern Replay_Load_Header
 %ifdef REPLAY_TRACE
@@ -92,8 +91,6 @@ hack 0x528EDC, 0x528EE6
     push dword [0x6680C4]
     call NativeReplay_ChatFrame
     add esp, 4
-    cmp dword [pb_seeking], 0
-    jne .continue
     cmp dword [NativeReplay_ExportWorldState], 0
     je .continue
     call WorldState_ExportSnapshot

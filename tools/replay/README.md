@@ -57,7 +57,7 @@ executable; an unrecoverable journal or one from another build is preserved and
 reported rather than overwritten. Version-2 recordings remain readable.
 `replay-native-hooks.asm` bridges Watcom
 register calls to cdecl, redirects only the recording object, and runs the world-state
-exporter during playback outside fast-seek intervals.
+exporter during playback, including while seeking.
 `src/spawn.asm` binds the provider, defers header saving until options are loaded,
 aborts invalid playback, and skips live networking. `shipped-spawner.asm` adapts
 the already-linked package spawner to the same behavior.
@@ -72,7 +72,27 @@ separate vehicle/infantry/vessel/aircraft counts, and standing/destroyed buildin
 `spawn.ini`. The original setting is stored in the replay and restored for playback,
 so both sides use the same rules. When enabled, Oil Pumps pay income and give a
 one-time capture bonus; the patch respects the map's existing `Capturable` rule and
-does not force campaign or map structures to become capturable. The optional
+does not force campaign or map structures to become capturable.
+
+A map that opts in should set the following. `BaseNormal=no` stops a captured
+pump from giving its owner building room next to it:
+
+```ini
+[V19]
+Capturable=yes
+BaseNormal=no
+```
+
+The patch does not force this. In EA's released source, every proximity test in
+`DisplayClass::Passes_Proximity_Check` requires the neighbouring building to have
+`IsBase`, which `BuildingTypeClass::Read_INI` loads from `BaseNormal` (default
+yes). This has not yet been confirmed in game. A pump does not block placement
+that is allowed by another nearby base building.
+
+Forcing it without the map setting would need the RA95 offset of `IsBase`.
+Declaration order in `CODE/TYPE.H` suggests bit `0x01` of the byte at `+0x192`
+(it matches the known `IsCaptureable` and `IsUnsellable` bits), but that has not
+been checked against the binary, so no hook uses it. The optional
 world-state JSONL exporter is enabled with `[Settings] EnableWorldStateExport=Yes`;
 it is off by default and truncates snapshots after a rewind.
 
