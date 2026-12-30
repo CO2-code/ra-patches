@@ -1184,6 +1184,7 @@ Initialize_Spawn:
     mov [NewUnitsEnabled], eax
     mov [Version107InMix], eax
     mov [aftermathenabled], al
+    mov [spawner_aftermath], al
 .native_replay_aftermath_done:
     test byte [recording_mode], 2
     jnz .playback_header_loaded
