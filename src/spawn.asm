@@ -162,6 +162,7 @@ cextern recording_mode
 cextern NativeReplay_Bootstrap
 cextern NativeReplay_ModeValue
 cextern NativeReplay_AftermathEnabled
+extern spawner_aftermath
 cextern Replay_Native_Setup
 cextern recording_filename
 cextern Replay_Load_Header
@@ -1184,6 +1185,8 @@ Initialize_Spawn:
     mov [NewUnitsEnabled], eax
     mov [Version107InMix], eax
     mov [aftermathenabled], al
+    ; Set at startup from the viewer's spawn.ini; Is_Aftermath_Installed reads it under -SPAWN.
+    mov [spawner_aftermath], al
 .native_replay_aftermath_done:
     test byte [recording_mode], 2
     jnz .playback_header_loaded
