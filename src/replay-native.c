@@ -176,10 +176,28 @@ static HANDLE replay_file(const char *path,int record) {
     return api.CreateFileW(w,record?GENERIC_WRITE:GENERIC_READ,FILE_SHARE_READ,0,record?CREATE_NEW:OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,0);
 }
 static void digest(const void *p,unsigned n,unsigned char *out) { CSha256 h; Sha256_Init(&h); Sha256_Update(&h,p,n); Sha256_Final(&h,out); }
+/* Open the running executable. Paths of MAX_PATH or more need the \\?\ prefix,
+   so leave room for it in front of the path. */
+static HANDLE open_engine(void) {
+    enum { PATH_CHARS=32768, PREFIX_ROOM=8 };
+    wchar_t *buffer=alloc((PATH_CHARS+PREFIX_ROOM)*sizeof(wchar_t)),*path,*start;
+    const wchar_t *prefix=0;
+    unsigned n,i; HANDLE f=INVALID_HANDLE_VALUE;
+    if(!buffer) return f;
+    path=start=buffer+PREFIX_ROOM;
+    n=api.GetModuleFileNameW(0,path,PATH_CHARS);
+    if(n && n<PATH_CHARS) {
+        if(n>=MAX_PATH && !(path[0]=='\\' && path[1]=='\\' && path[2]=='?')) {
+            if(path[0]=='\\' && path[1]=='\\') { prefix=L"\\\\?\\UNC"; start=path-6; } /* \\server\share */
+            else { prefix=L"\\\\?\\"; start=path-4; }                                 /* C:\... */
+            for(i=0;prefix[i];i++) start[i]=prefix[i];
+        }
+        f=api.CreateFileW(start,GENERIC_READ,FILE_SHARE_READ,0,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,0);
+    }
+    release(buffer); return f;
+}
 static int engine_hash(unsigned char *out) {
-    wchar_t path[MAX_PATH]; unsigned n; unsigned char *p; HANDLE f;
-    if(!api.GetModuleFileNameW(0,path,MAX_PATH)) return 0;
-    f=api.CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,0,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,0);
+    unsigned n; unsigned char *p; HANDLE f=open_engine();
     if(f==INVALID_HANDLE_VALUE) return 0;
     p=read_handle(f,&n,32*1024*1024); api.CloseHandle(f);
     if(!p) return 0;
