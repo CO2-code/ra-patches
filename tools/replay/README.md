@@ -60,7 +60,9 @@ draws live player-stat cards. The Oil Pump gameplay patch is opt-in through `[Se
 `spawn.ini`. The original setting is stored in the replay and restored for playback,
 so both sides use the same rules. When enabled, Oil Pumps pay income and give a
 one-time capture bonus; the patch respects the map's existing `Capturable` rule and
-does not force campaign or map structures to become capturable. The optional
+does not force campaign or map structures to become capturable. A map that opts in
+needs `Capturable=yes` under `[V19]`, and `BaseNormal=no` there to stop owners
+building next to a captured pump. The optional
 world-state JSONL exporter is enabled with `[Settings] EnableWorldStateExport=Yes`;
 it is off by default and truncates snapshots after a rewind.
 
