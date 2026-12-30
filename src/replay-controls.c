@@ -1038,7 +1038,10 @@ static void start_seek_to(int target_frame) {
     /* A new request during a seek changes the target. Keep the first pause state. */
     if (!pb_seeking) pb_was_paused_before_seek = pb_paused;
 
-    if (target_frame > cur && !pb_at_end && pb_pending_restore_slot < 0) {
+    if (target_frame > cur && !pb_at_end) {
+        /* A rewind that has not loaded yet has changed nothing, so drop it. Loading a
+           keyframe ahead of us would skip frames, leaving a gap in the world-state export. */
+        pb_pending_restore_slot = -1;
         pb_seek_target = target_frame;
         pb_seeking = 1;
         pb_paused = 0;
